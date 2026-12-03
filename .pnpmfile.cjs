@@ -1,7 +1,6 @@
 // noinspection JSUnresolvedReference
 try {
-  require.resolve("fs-extra")
-  
+
   /** Node's path module. */
   const Assert = require("node:assert"),
     Path = require("node:path"),
