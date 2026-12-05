@@ -1,7 +1,7 @@
-import { InjectableId, Injector } from "./injector"
+import { InjectableId, Injector } from "./injector.js"
 import { isString, isFunction, isClass } from "@3fv/guard"
 import { Option } from "@3fv/prelude-ts"
-import { isId, idHint, targetHint } from "./util"
+import { isId, idHint, targetHint } from "./util.js"
 
 /**
  * You may bind an error handler which will be invoked, if the bound InjectableId could not be put into service.
@@ -33,30 +33,35 @@ export type OnErrorCallback<T, M> = (
  * @see resolve.
  */
 export class ErrorReason extends Error {
-  static parse(args:any[]) {
+  static parse(args: any[]) {
     if (isId(args[0])) {
       return {
-        err:args[1],
+        err: args[1],
         id: args[0]
       }
-
     } else if (args[0] instanceof Map) {
       const entries = [...args[0].entries()]
       return Option.of(
-          entries.reduce(
-            (pairs, [id, value]) => [
-              [...pairs[0], idHint(id)],
-              [...pairs[1], isString(value) ? value : isClass(value) ? targetHint(value) : value]
-            ],
-            [Array<string>(), Array<any>()]
-          )
-          )
-          .map(([ids, values]) => ({
-            id: ids.join(","),
-            err: values
-          }))
-          .get()
-
+        entries.reduce(
+          (pairs, [id, value]) => [
+            [...pairs[0], idHint(id)],
+            [
+              ...pairs[1],
+              isString(value)
+                ? value
+                : isClass(value)
+                ? targetHint(value)
+                : value
+            ]
+          ],
+          [Array<string>(), Array<any>()]
+        )
+      )
+        .map(([ids, values]) => ({
+          id: ids.join(","),
+          err: values
+        }))
+        .get()
     } else {
       return {
         id: "NONE",
@@ -70,25 +75,21 @@ export class ErrorReason extends Error {
       return args[1]?.message
     }
 
-    const {id, err} = this.parse(args)
+    const { id, err } = this.parse(args)
 
-    return err?.message ?
-      err.message :
-      isString(err) ?
-        err :
-
-      Array.isArray(err) ?
-        err.map(err => err?.message ?? err.toString()).join(", ") :
-        err?.toString()
-
+    return err?.message
+      ? err.message
+      : isString(err)
+      ? err
+      : Array.isArray(err)
+      ? err.map(err => err?.message ?? err.toString()).join(", ")
+      : err?.toString()
   }
-
 
   readonly id: InjectableId<any>
   readonly err: any
   readonly args: any[]
   readonly details: Map<InjectableId<any>, ErrorReason>
-
 
   constructor(reasons: Map<InjectableId<any>, ErrorReason>)
   constructor(id: InjectableId<any>, err: any)
@@ -96,7 +97,10 @@ export class ErrorReason extends Error {
   constructor(...args: any[]) {
     super(ErrorReason.format(args))
 
-    this.details = args[0] instanceof Map ? args[0] : new Map<InjectableId<any>, ErrorReason>()
+    this.details =
+      args[0] instanceof Map
+        ? args[0]
+        : new Map<InjectableId<any>, ErrorReason>()
     this.args = args
 
     Object.assign(this, ErrorReason.parse(args))
@@ -111,6 +115,10 @@ export class ErrorReason extends Error {
   }
 
   toString() {
-    return this.args[1]?.message ? this.args[1]?.message : isString(this.args[1]) ? this.args[1] : ErrorReason.format(this.args)
+    return this.args[1]?.message
+      ? this.args[1]?.message
+      : isString(this.args[1])
+      ? this.args[1]
+      : ErrorReason.format(this.args)
   }
 }

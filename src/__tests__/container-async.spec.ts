@@ -1,9 +1,9 @@
 //import "source-map-support/register"
 import "reflect-metadata"
 import "jest"
-import { Injectable, PostConstruct, Scope } from "../decorators"
-import { Container } from "../container"
-import { ErrorReason } from "../error"
+import { Injectable, PostConstruct, Scope } from "../decorators.js"
+import { Container } from "../container.js"
+import { ErrorReason } from "../error.js"
 
 describe("Async factories", () => {
 

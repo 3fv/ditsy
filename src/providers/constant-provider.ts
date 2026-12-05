@@ -1,5 +1,5 @@
-import { State } from "../state"
-import { Provider } from "./provider"
+import { State } from "../state.js"
+import { Provider } from "./provider.js"
 
 /**
  * @inheritDoc

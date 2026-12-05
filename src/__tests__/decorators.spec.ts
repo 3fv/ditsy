@@ -11,12 +11,12 @@ import {
   Scope,
   Factory,
   FactoryMetadata,
-
   PostResolve,
-  InjectContainer, PropertyInjectors
-} from "../decorators"
-import { InjectableId } from "../injector"
-import { Container } from "../container"
+  InjectContainer,
+  PropertyInjectors
+} from "../decorators.js"
+import { InjectableId } from "../injector.js"
+import { Container } from "../container.js"
 import {
   POSTCONSTRUCT_ASYNC_METADATA_KEY,
   POSTCONSTRUCT_SYNC_METADATA_KEY,
@@ -25,11 +25,12 @@ import {
   SCOPE_METADATA_KEY,
   FACTORY_METADATA_KEY,
   REFLECT_RETURN,
-  REFLECT_TYPE, INJECT_METADATA_PROP_KEY,
+  REFLECT_TYPE,
+  INJECT_METADATA_PROP_KEY,
   POSTRESOLVE_METADATA_KEY
-} from "../constants"
-import { ProviderOptions } from "../providers"
-import { ErrorReason } from "../error"
+} from "../constants.js"
+import { ProviderOptions } from "../providers/index.js"
+import { ErrorReason } from "../error.js"
 
 /** Resolves after `ms` milliseconds. */
 function delay(ms: number) {
@@ -744,7 +745,10 @@ describe("@Singleton", () => {
     expect(metadata[0]).toBe(A)
     expect(metadata[1]).toBe(Object)
 
-    const options = Reflect.getMetadata(INJECTABLE_METADATA_KEY, Target) as ProviderOptions<Target>,
+    const options = Reflect.getMetadata(
+        INJECTABLE_METADATA_KEY,
+        Target
+      ) as ProviderOptions<Target>,
       scope = Reflect.getMetadata(SCOPE_METADATA_KEY, Target)
 
     expect(scope).toEqual("singleton")
@@ -758,7 +762,9 @@ describe("@Singleton", () => {
       class A {}
     }
 
-    expect(setup).toThrow(/^@Scope can not be specified if `scope` is provided in `options`.+/)
+    expect(setup).toThrow(
+      /^@Scope can not be specified if `scope` is provided in `options`.+/
+    )
   })
 })
 
@@ -795,7 +801,10 @@ describe("@Factory", () => {
     expect(Array.isArray(params)).toBeTruthy()
     expect(params?.length).toEqual(2)
 
-    const md = Reflect.getMetadata(FACTORY_METADATA_KEY, Target) as FactoryMetadata
+    const md = Reflect.getMetadata(
+      FACTORY_METADATA_KEY,
+      Target
+    ) as FactoryMetadata
     expect(md).toBeDefined()
     expect(md.methodName).toEqual("create")
     expect(params.every((param, idx) => md.params[idx] === param)).toBeTruthy()
@@ -888,7 +897,6 @@ describe("@PostConstruct", () => {
 
 describe("@InjectContainer", () => {
   it("Should inject container", async () => {
-
     @Singleton()
     class A {
       public constructor(
@@ -899,12 +907,8 @@ describe("@InjectContainer", () => {
       }
     }
 
-    const container = await new Container()
-      .bindClass(A)
-      .resolveAll(),
+    const container = await new Container().bindClass(A).resolveAll(),
       a = container.get(A)
-
-
 
     expect(a).toBeInstanceOf(A)
     expect(a.container).toBeInstanceOf(Container)
@@ -971,9 +975,7 @@ describe("@Inject", () => {
   })
 
   it("Should inject member", () => {
-
     class D {
-
       @Inject(A)
       readonly a: A
 
@@ -983,7 +985,10 @@ describe("@Inject", () => {
       public constructor() {}
     }
 
-    const propInjectors = Reflect.getMetadata(INJECT_METADATA_PROP_KEY, D.prototype) as PropertyInjectors,
+    const propInjectors = Reflect.getMetadata(
+        INJECT_METADATA_PROP_KEY,
+        D.prototype
+      ) as PropertyInjectors,
       propInjectorKeys = Object.keys(propInjectors)
 
     expect(propInjectorKeys.length).toBe(2)
@@ -1046,7 +1051,10 @@ describe("@Optional", () => {
 
     @Injectable()
     class T {
-      public constructor(@Inject("A") a: A, @Inject("B") @Optional(defaultB) b: B) {
+      public constructor(
+        @Inject("A") a: A,
+        @Inject("B") @Optional(defaultB) b: B
+      ) {
         this.t = "T"
         this.a = a
         this.b = b
@@ -1065,7 +1073,6 @@ describe("@Optional", () => {
     expect(t.b.b).toEqual("DefaultB")
     expect(() => container.bindClass<B>("B", B)).toThrow()
   })
-
 })
 
 export {}

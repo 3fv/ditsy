@@ -1,9 +1,9 @@
-import { State } from "../state"
+import { State } from "../state.js"
 
-import { Injector, InjectableId } from "../injector"
+import { Injector, InjectableId } from "../injector.js"
 import defaults from "lodash/defaults.js"
-import { OnErrorCallback } from "../error"
-import { Scopes, KnownScopes, KnownScope } from "../scope"
+import { OnErrorCallback } from "../error.js"
+import { Scopes, KnownScopes, KnownScope } from "../scope.js"
 
 /**
  * Type definition for functions that return a value.

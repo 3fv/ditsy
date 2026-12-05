@@ -1,11 +1,11 @@
-import { InjectableId, Injector, ClassConstructor } from "../injector"
+import { InjectableId, Injector, ClassConstructor } from "../injector.js"
 import {
   AsyncFactory,
   Provider,
   SyncFactory,
   ProviderOptions
-} from "./provider"
-import { OnErrorCallback, ErrorReason } from "../error"
+} from "./provider.js"
+import { OnErrorCallback, ErrorReason } from "../error.js"
 import { isPromise } from "@3fv/guard"
 
 function isErrorObj(err: any): boolean {

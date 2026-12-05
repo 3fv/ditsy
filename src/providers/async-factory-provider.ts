@@ -1,8 +1,8 @@
-import { InjectableId, Injector } from "../injector"
-import { AsyncFactory, ProviderOptions } from "./provider"
-import { State } from "../state"
-import { FactoryBasedProvider } from "./sync-factory-provider"
-import { Bind } from "../internal"
+import { InjectableId, Injector } from "../injector.js"
+import { AsyncFactory, ProviderOptions } from "./provider.js"
+import { State } from "../state.js"
+import { FactoryBasedProvider } from "./sync-factory-provider.js"
+import { Bind } from "../internal/index.js"
 
 /**
  * @inheritDoc

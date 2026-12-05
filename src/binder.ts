@@ -1,6 +1,15 @@
-import { ClassConstructor, InjectableId, Injector, AbstractConstructor } from "./injector"
-import { AsyncFactory, SyncFactory, ProviderOptions } from "./providers"
-import { OnErrorCallback } from "./error"
+import {
+  ClassConstructor,
+  InjectableId,
+  Injector,
+  AbstractConstructor
+} from "./injector.js"
+import {
+  AsyncFactory,
+  SyncFactory,
+  ProviderOptions
+} from "./providers/index.js"
+import { OnErrorCallback } from "./error.js"
 
 /**
  * An interface allowing binding of an error handler.
@@ -40,7 +49,7 @@ export interface Binder extends Injector {
   bindClass<T>(
     id: string | symbol | AbstractConstructor<T>,
     constructor: ClassConstructor<T>,
-    options?:ProviderOptions
+    options?: ProviderOptions
   ): this
 
   /**

@@ -1,14 +1,14 @@
-import { InjectableId, Injector } from "../injector"
+import { InjectableId, Injector } from "../injector.js"
 import {
 	SyncFactory,
 	Provider,
 	ProviderOptions, AsyncFactory
-} from "./provider"
-import { State } from "../state"
-import { BindableProvider } from "./bindable-provider"
+} from "./provider.js"
+import { State } from "../state.js"
+import { BindableProvider } from "./bindable-provider.js"
 import { asOption, Either } from "@3fv/prelude-ts"
 import identity from "lodash/identity.js"
-import { Bind } from "../internal"
+import { Bind } from "../internal/index.js"
 
 
 /**

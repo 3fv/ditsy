@@ -3,15 +3,19 @@ import { isFunction, isObject, isString } from "@3fv/guard"
 import { asOption } from "@3fv/prelude-ts"
 import uniq from "lodash/uniq.js"
 import "reflect-metadata"
-import { Binder } from "./binder"
+import { Binder } from "./binder.js"
 import {
   CONTAINER_ID,
   INJECTABLE_METADATA_KEY,
   SCOPE_METADATA_KEY
-} from "./constants"
-import { _getPostResolveMetadata, PostResolveMetadata } from "./decorators"
-import { ErrorReason } from "./error"
-import { AbstractConstructor, ClassConstructor, InjectableId } from "./injector"
+} from "./constants.js"
+import { _getPostResolveMetadata, PostResolveMetadata } from "./decorators.js"
+import { ErrorReason } from "./error.js"
+import {
+  AbstractConstructor,
+  ClassConstructor,
+  InjectableId
+} from "./injector.js"
 import {
   AsyncFactory,
   AsyncFactoryBasedProvider,
@@ -21,9 +25,9 @@ import {
   Provider,
   ProviderOptions,
   SyncFactory
-} from "./providers"
-import { State } from "./state"
-import { isNotDefined, isNotEmpty, targetHint, warn } from "./util"
+} from "./providers/index.js"
+import { State } from "./state.js"
+import { isNotDefined, isNotEmpty, targetHint, warn } from "./util.js"
 
 /**
  * A `@PostResolve` method of a singleton held by a container.

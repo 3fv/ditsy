@@ -3,7 +3,7 @@
  * method, or parameter data) as tagged metadata on the class's constructor
  */
 import "reflect-metadata"
-import { InjectableId } from "./injector"
+import { InjectableId } from "./injector.js"
 import {
   INJECT_METADATA_KEY,
   INJECTABLE_METADATA_KEY,
@@ -17,17 +17,16 @@ import {
   FACTORY_METADATA_KEY,
   CONTAINER_ID,
   INJECT_METADATA_PROP_KEY
-} from "./constants"
+} from "./constants.js"
 import { isClass, isFunction, isNumber } from "@3fv/guard"
-import { ProviderOptions } from "./providers"
-import { Scopes } from "./scope"
-import { targetHint, isNotEmpty } from "./util"
+import { ProviderOptions } from "./providers/index.js"
+import { Scopes } from "./scope.js"
+import { targetHint, isNotEmpty } from "./util.js"
 import { Option } from "@3fv/prelude-ts"
 
 export interface PropertyInjectors {
   [key: string | symbol]: InjectableId<any>
 }
-
 // Validate that 'target' is a class constructor function.
 function isClassConstructor<T>(target: any): target is T {
   return isClass(target)
@@ -39,18 +38,34 @@ function makeParamIdxKey(idx: number): string {
 }
 
 // Validate that the specified target is a parameter of a class constructor
-function validateConstructorParam(decorator: string, target: Function, idx: number): string {
+function validateConstructorParam(
+  decorator: string,
+  target: Function,
+  idx: number
+): string {
   if (!isClassConstructor(target)) {
-    throw new Error("@" + decorator + " is not valid here [" + targetHint(target) + "]")
+    throw new Error(
+      "@" + decorator + " is not valid here [" + targetHint(target) + "]"
+    )
   }
   return makeParamIdxKey(idx)
 }
 
 // Validate the decorator was only applied once.
-function validateSingleConstructorParam(decorator: string, target: Function, idx: number): string {
+function validateSingleConstructorParam(
+  decorator: string,
+  target: Function,
+  idx: number
+): string {
   const propKey = validateConstructorParam(decorator, target, idx)
   if (Reflect.hasOwnMetadata(decorator, target, propKey)) {
-    throw new Error("@" + decorator + " applied multiple times [" + target.constructor.name + "]")
+    throw new Error(
+      "@" +
+        decorator +
+        " applied multiple times [" +
+        target.constructor.name +
+        "]"
+    )
   }
   return propKey
 }
@@ -62,7 +77,10 @@ function validateSingleConstructorParam(decorator: string, target: Function, idx
  * @returns {(target: unknown) => void}
  * @constructor
  */
-export function Singleton<T, Options extends Omit<ProviderOptions<T>, "scope"> = {}>(options: Options = {} as Options): (target: unknown) => void {
+export function Singleton<
+  T,
+  Options extends Omit<ProviderOptions<T>, "scope"> = {}
+>(options: Options = {} as Options): (target: unknown) => void {
   return Injectable({
     ...options,
     scope: "singleton"
@@ -75,7 +93,9 @@ export function Singleton<T, Options extends Omit<ProviderOptions<T>, "scope"> =
  * the class into the container. This decorator will throw if not placed on a
  * class declaration, or if placed more than once on a class declaration.
  */
-export function Injectable<T, Options extends ProviderOptions<T> = {}>(options: Options = {} as Options) {
+export function Injectable<T, Options extends ProviderOptions<T> = {}>(
+  options: Options = {} as Options
+) {
   /**
    * @param target   The constructor function of the class that is being
    *   decorated
@@ -84,7 +104,9 @@ export function Injectable<T, Options extends ProviderOptions<T> = {}>(options: 
    */
   return function (target: T) {
     if (Reflect.hasOwnMetadata(INJECTABLE_METADATA_KEY, target)) {
-      throw new Error("@Injectable applied multiple times [" + targetHint(target) + "]")
+      throw new Error(
+        "@Injectable applied multiple times [" + targetHint(target) + "]"
+      )
     }
     Reflect.defineMetadata(INJECTABLE_METADATA_KEY, options, target)
     Option.ofNullable(options.scope)
@@ -98,7 +120,9 @@ export function Scope<T>(scope: Scopes) {
   return function (target: T) {
     if (Reflect.hasOwnMetadata(SCOPE_METADATA_KEY, target)) {
       throw new Error(
-        "@Scope can not be specified if `scope` is provided in `options` for @Injectable [" + targetHint(target) + "]"
+        "@Scope can not be specified if `scope` is provided in `options` for @Injectable [" +
+          targetHint(target) +
+          "]"
       )
     }
 
@@ -107,8 +131,12 @@ export function Scope<T>(scope: Scopes) {
 }
 
 export function InjectContainer() {
-  return function (target: Function, parameterName: string | symbol, parameterIndex: number) {
-    Inject(CONTAINER_ID)(target, parameterName,parameterIndex)
+  return function (
+    target: Function,
+    parameterName: string | symbol,
+    parameterIndex: number
+  ) {
+    Inject(CONTAINER_ID)(target, parameterName, parameterIndex)
   }
 }
 
@@ -130,18 +158,27 @@ export function Inject(id: InjectableId<any>) {
    * @returns Undefined (nothing), as this decorator does not modify the
    *   parameter in any way.
    */
-  return function (target: any, paramOrPropertyName: string | symbol, paramIndexOrPropDescriptor?: number | PropertyDescriptor) {
+  return function (
+    target: any,
+    paramOrPropertyName: string | symbol,
+    paramIndexOrPropDescriptor?: number | PropertyDescriptor
+  ) {
     let hint = targetHint(target)
     if (isNumber(paramIndexOrPropDescriptor)) {
       if (id === undefined) {
         throw new Error("Undefined id passed to @Inject [" + hint + "]")
       }
       const parameterIndex = paramIndexOrPropDescriptor,
-        paramKey = validateSingleConstructorParam("Inject", target, parameterIndex)
+        paramKey = validateSingleConstructorParam(
+          "Inject",
+          target,
+          parameterIndex
+        )
       Reflect.defineMetadata(INJECT_METADATA_KEY, id, target, paramKey)
     } else {
       const propertyKey = paramOrPropertyName as string | symbol
-      const props = (Reflect.getMetadata(INJECT_METADATA_PROP_KEY, target) ?? {}) as PropertyInjectors
+      const props = (Reflect.getMetadata(INJECT_METADATA_PROP_KEY, target) ??
+        {}) as PropertyInjectors
       if (props[propertyKey]) {
         throw new Error("Can not inject a property twice")
       }
@@ -160,8 +197,15 @@ export function Inject(id: InjectableId<any>) {
  *   constructor’s parameter list
  * @see Inject
  */
-export function _getInjectedIdAt(target: any, parameterIndex: number): InjectableId<any> {
-  return Reflect.getMetadata(INJECT_METADATA_KEY, target, makeParamIdxKey(parameterIndex))
+export function _getInjectedIdAt(
+  target: any,
+  parameterIndex: number
+): InjectableId<any> {
+  return Reflect.getMetadata(
+    INJECT_METADATA_KEY,
+    target,
+    makeParamIdxKey(parameterIndex)
+  )
 }
 
 /**
@@ -181,9 +225,22 @@ export function Optional(alt?: any) {
    * @returns Undefined (nothing), as this decorator does not modify the
    *   parameter in any way.
    */
-  return function (target: Function, parameterName: string | symbol, parameterIndex: number) {
-    let paramKey = validateSingleConstructorParam("Optional", target, parameterIndex)
-    Reflect.defineMetadata(OPTIONAL_METADATA_KEY, { value: alt }, target, paramKey)
+  return function (
+    target: Function,
+    parameterName: string | symbol,
+    parameterIndex: number
+  ) {
+    let paramKey = validateSingleConstructorParam(
+      "Optional",
+      target,
+      parameterIndex
+    )
+    Reflect.defineMetadata(
+      OPTIONAL_METADATA_KEY,
+      { value: alt },
+      target,
+      paramKey
+    )
   }
 }
 
@@ -198,8 +255,15 @@ export function Optional(alt?: any) {
  * @returns an object containing the value provided in the decorator, or
  *   undefined if no annotation was present.
  */
-export function _getOptionalDefaultAt(target: any, parameterIndex: number): { value: any } {
-  return Reflect.getMetadata(OPTIONAL_METADATA_KEY, target, makeParamIdxKey(parameterIndex)) // See the @Optional decorator before making any changes here.
+export function _getOptionalDefaultAt(
+  target: any,
+  parameterIndex: number
+): { value: any } {
+  return Reflect.getMetadata(
+    OPTIONAL_METADATA_KEY,
+    target,
+    makeParamIdxKey(parameterIndex)
+  ) // See the @Optional decorator before making any changes here.
 }
 
 /**
@@ -223,23 +287,48 @@ export function PostConstruct() {
    *   in any way.
    */
   // noinspection JSUnusedLocalSymbols
-  return function (target: any, methodName: string, descriptor: PropertyDescriptor) {
-    if (typeof target !== "object" || typeof target.constructor !== "function") {
-      throw new Error("@PostConstruct not applied to instance method [" + target + "/" + methodName + "]")
+  return function (
+    target: any,
+    methodName: string,
+    descriptor: PropertyDescriptor
+  ) {
+    if (
+      typeof target !== "object" ||
+      typeof target.constructor !== "function"
+    ) {
+      throw new Error(
+        "@PostConstruct not applied to instance method [" +
+          target +
+          "/" +
+          methodName +
+          "]"
+      )
     }
     if (
-      [POSTCONSTRUCT_SYNC_METADATA_KEY, POSTCONSTRUCT_ASYNC_METADATA_KEY].some(key =>
-        Reflect.hasOwnMetadata(key, target.constructor)
+      [POSTCONSTRUCT_SYNC_METADATA_KEY, POSTCONSTRUCT_ASYNC_METADATA_KEY].some(
+        key => Reflect.hasOwnMetadata(key, target.constructor)
       )
     ) {
-      throw new Error("@PostConstruct applied multiple times [" + targetHint(target.constructor) + "]")
+      throw new Error(
+        "@PostConstruct applied multiple times [" +
+          targetHint(target.constructor) +
+          "]"
+      )
     }
 
     const rt = Reflect.getMetadata(REFLECT_RETURN, target, methodName)
     if (rt === Promise) {
-      Reflect.defineMetadata(POSTCONSTRUCT_ASYNC_METADATA_KEY, methodName, target.constructor)
+      Reflect.defineMetadata(
+        POSTCONSTRUCT_ASYNC_METADATA_KEY,
+        methodName,
+        target.constructor
+      )
     } else {
-      Reflect.defineMetadata(POSTCONSTRUCT_SYNC_METADATA_KEY, methodName, target.constructor)
+      Reflect.defineMetadata(
+        POSTCONSTRUCT_SYNC_METADATA_KEY,
+        methodName,
+        target.constructor
+      )
     }
   }
 }
@@ -351,24 +440,23 @@ export function _getPostResolveMetadata(target: any): PostResolveMetadata[] {
   return [...methods.values()]
 }
 
-
 export interface FactoryMetadata {
   methodName: string
   params: any[]
 }
 
 export function Factory() {
-  return function (target: any, methodName: string, _descriptor: PropertyDescriptor) {
+  return function (
+    target: any,
+    methodName: string,
+    _descriptor: PropertyDescriptor
+  ) {
     const params = Reflect.getMetadata(REFLECT_PARAMS, target, methodName),
-      metadata:FactoryMetadata = {
+      metadata: FactoryMetadata = {
         methodName,
         params
       }
 
-    Reflect.defineMetadata(
-      FACTORY_METADATA_KEY,
-      metadata,
-      target
-    )
+    Reflect.defineMetadata(FACTORY_METADATA_KEY, metadata, target)
   }
 }

@@ -1,6 +1,13 @@
-import { isDev } from "./dev"
-import { isFunction, isBoolean, isDefined, isString, isSymbol, isClass } from "@3fv/guard"
-import { InjectableId } from "./injector"
+import { isDev } from "./dev.js"
+import {
+  isFunction,
+  isBoolean,
+  isDefined,
+  isString,
+  isSymbol,
+  isClass
+} from "@3fv/guard"
+import { InjectableId } from "./injector.js"
 import isEmpty from "lodash/isEmpty.js"
 import negate from "lodash/negate.js"
 import { Option } from "@3fv/prelude-ts"
@@ -48,7 +55,9 @@ export function warn(test: boolean | any, ...args: any[]) {
 
 // Help user locate misapplied decorators.
 export function targetHint<T>(target: T) {
-  return isFunction(target) ? target.name ?? target.constructor?.name : target?.toString()
+  return isFunction(target)
+    ? target.name ?? target.constructor?.name
+    : target?.toString()
 }
 
 export function isId(id: any): id is InjectableId<any> {

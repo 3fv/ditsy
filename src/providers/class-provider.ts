@@ -1,9 +1,9 @@
-import { InjectableId, Injector, ClassConstructor } from "../injector"
+import { InjectableId, Injector, ClassConstructor } from "../injector.js"
 import {
   _getInjectedIdAt,
   _getOptionalDefaultAt,
   FactoryMetadata
-} from "../decorators"
+} from "../decorators.js"
 import {
   POSTCONSTRUCT_ASYNC_METADATA_KEY,
   POSTCONSTRUCT_SYNC_METADATA_KEY,
@@ -11,12 +11,12 @@ import {
   DISPOSE_SYNC_METADATA_KEY,
   REFLECT_PARAMS,
   FACTORY_METADATA_KEY
-} from "../constants"
-import { State } from "../state"
-import { BindableProvider } from "./bindable-provider"
-import { ProviderOptions } from "./provider"
+} from "../constants.js"
+import { State } from "../state.js"
+import { BindableProvider } from "./bindable-provider.js"
+import { ProviderOptions } from "./provider.js"
 import { Option, Either, asOption } from "@3fv/prelude-ts"
-import { isNotEmpty, warn, targetHint } from "../util"
+import { isNotEmpty, warn, targetHint } from "../util.js"
 import { match } from "ts-pattern"
 import get from "lodash/fp/get.js"
 import { isDefined, isFunction, isPromise } from "@3fv/guard"
