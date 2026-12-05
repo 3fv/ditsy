@@ -9,6 +9,7 @@ import {
   INJECTABLE_METADATA_KEY,
   SCOPE_METADATA_KEY
 } from "./constants"
+import { _getPostResolveMetadata, PostResolveMetadata } from "./decorators"
 import { ErrorReason } from "./error"
 import { AbstractConstructor, ClassConstructor, InjectableId } from "./injector"
 import {
@@ -25,15 +26,35 @@ import { State } from "./state"
 import { isNotDefined, isNotEmpty, targetHint, warn } from "./util"
 
 /**
+ * A `@PostResolve` method of a singleton held by a container.
+ */
+interface PostResolveInvocation extends PostResolveMetadata {
+  /**
+   * The id the singleton is bound to
+   */
+  id: InjectableId<any>
+
+  /**
+   * The singleton the method is invoked on
+   */
+  instance: any
+}
+
+/**
  * Binder and Injector (aka Container) to handle (a)synchronous dependency
  * management.
  */
 export class Container implements Binder {
-
   /**
    * initialization `Deferred<Container>`
    */
   private initDeferred: Deferred<this>
+
+  /**
+   * Whether the `@PostResolve` methods are being invoked: every provider is
+   * resolved by then, but the container is not ready until they complete
+   */
+  private postResolving = false
 
   /**
    * Map of IDs to Providers
@@ -83,10 +104,11 @@ export class Container implements Binder {
   }
 
   /**
-   * Promise, resolving when all providers are resolved
+   * Promise, resolving when all providers are resolved and every
+   * `@PostResolve` method has completed
    *
    * @returns promise (`this.initDeferred.promise`), which is resolved when all
-   *   providers have resolved
+   *   providers have resolved and every `@PostResolve` method has completed
    */
   whenReady(): Promise<this> {
     return this.init()
@@ -105,7 +127,9 @@ export class Container implements Binder {
    * @inheritDoc
    */
   get<T>(id: InjectableId<T>): T {
-    if (!this.isReady) {
+    // The `@PostResolve` methods get services from the container they are
+    // passed, which is not ready until they complete.
+    if (!this.isReady && !this.postResolving) {
       throw Error("Container has not finished initializing")
     }
 
@@ -116,11 +140,11 @@ export class Container implements Binder {
     }
     const state = provider.provideAsState()
 
-    switch(state.status) {
+    switch (state.status) {
       case "pending":
         throw new Error(
           "Synchronous request on unresolved asynchronous dependency tree: " +
-          targetHint(id)
+            targetHint(id)
         )
       case "rejected":
         throw state.rejected
@@ -194,8 +218,68 @@ export class Container implements Binder {
         throw new ErrorReason(errors)
       })
 
+    await this.postResolve()
+
     deferred.resolve(this)
     return deferred.promise
+  }
+
+  /**
+   * The `@PostResolve` methods of the singletons held by this container, in
+   * the order they are invoked: the higher priority first, then the order
+   * their singletons were bound in, then the order their class declares them
+   * in.
+   */
+  private postResolveInvocations(): PostResolveInvocation[] {
+    const instances = new Set<any>(),
+      invocations = this.providers.entries().reduce((items, [id, provider]) => {
+        // Only a singleton provider holds an instance, and it holds the same
+        // one for every id (alias) it is mapped to.
+        const instance = provider.isSingleton
+          ? provider.provideAsState().fulfilled
+          : undefined
+
+        if (!isObject(instance) || instances.has(instance)) {
+          return items
+        }
+        instances.add(instance)
+
+        _getPostResolveMetadata(instance.constructor).forEach(metadata =>
+          items.push({ ...metadata, id, instance })
+        )
+
+        return items
+      }, Array<PostResolveInvocation>())
+
+    // The sort is stable: equal priorities keep the order they were found in.
+    return invocations.sort((a, b) => b.priority - a.priority)
+  }
+
+  /**
+   * Invokes the `@PostResolve` methods of the singletons held by this
+   * container, one at a time, passing each this container. The first method
+   * that fails ends the sequence.
+   */
+  private async postResolve(): Promise<void> {
+    this.postResolving = true
+    try {
+      for (const {
+        id,
+        instance,
+        methodName
+      } of this.postResolveInvocations()) {
+        try {
+          await instance[methodName](this)
+        } catch (err) {
+          warn("Failed to post resolve", id, err)
+          throw new ErrorReason(
+            new Map([[id, new ErrorReason(new Map([[id, err]]))]])
+          )
+        }
+      }
+    } finally {
+      this.postResolving = false
+    }
   }
 
   /**
@@ -203,7 +287,7 @@ export class Container implements Binder {
    *
    * @returns {Promise<this>}
    */
-  resolveAll():Promise<this> {
+  resolveAll(): Promise<this> {
     return this.init()
   }
 
@@ -211,7 +295,11 @@ export class Container implements Binder {
    * @inheritDoc
    */
   async resolve<T>(id: InjectableId<T>): Promise<T> {
-    await this.init()
+    // A `@PostResolve` method resolving a service must not wait for `init()`,
+    // which is waiting for that method; every provider is resolved by then.
+    if (!this.postResolving) {
+      await this.init()
+    }
 
     const state = this.resolveState(id)
 

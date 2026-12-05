@@ -10,6 +10,7 @@ import {
   OPTIONAL_METADATA_KEY,
   POSTCONSTRUCT_ASYNC_METADATA_KEY,
   POSTCONSTRUCT_SYNC_METADATA_KEY,
+  POSTRESOLVE_METADATA_KEY,
   REFLECT_RETURN,
   SCOPE_METADATA_KEY,
   REFLECT_PARAMS,
@@ -17,7 +18,7 @@ import {
   CONTAINER_ID,
   INJECT_METADATA_PROP_KEY
 } from "./constants"
-import { isClass, isNumber } from "@3fv/guard"
+import { isClass, isFunction, isNumber } from "@3fv/guard"
 import { ProviderOptions } from "./providers"
 import { Scopes } from "./scope"
 import { targetHint, isNotEmpty } from "./util"
@@ -47,7 +48,7 @@ function validateConstructorParam(decorator: string, target: Function, idx: numb
 
 // Validate the decorator was only applied once.
 function validateSingleConstructorParam(decorator: string, target: Function, idx: number): string {
-  let propKey = validateConstructorParam(decorator, target, idx)
+  const propKey = validateConstructorParam(decorator, target, idx)
   if (Reflect.hasOwnMetadata(decorator, target, propKey)) {
     throw new Error("@" + decorator + " applied multiple times [" + target.constructor.name + "]")
   }
@@ -61,7 +62,7 @@ function validateSingleConstructorParam(decorator: string, target: Function, idx
  * @returns {(target: unknown) => void}
  * @constructor
  */
-export function Singleton<T, Options extends Omit<ProviderOptions<T>, "scope"> = {}>(options: Options = {} as Options) {
+export function Singleton<T, Options extends Omit<ProviderOptions<T>, "scope"> = {}>(options: Options = {} as Options): (target: unknown) => void {
   return Injectable({
     ...options,
     scope: "singleton"
@@ -241,6 +242,113 @@ export function PostConstruct() {
       Reflect.defineMetadata(POSTCONSTRUCT_SYNC_METADATA_KEY, methodName, target.constructor)
     }
   }
+}
+
+/**
+ * A method flagged with @PostResolve, and the priority it is sequenced by.
+ */
+export interface PostResolveMetadata {
+  methodName: string | symbol
+  priority: number
+}
+
+/**
+ * Placed just before a class method, this method decorator flags a method that
+ * the container should call once all of its services are resolved, and before
+ * it returns to the caller that asked it to resolve (`resolveAll`, `whenReady`
+ * or `resolve`). The method is passed the container, whose services it may
+ * `get` and `resolve`; it must not wait for `resolveAll` or `whenReady` of
+ * that container, as those wait for the method itself. The method may return
+ * a Promise, which is awaited before the next method is called.
+ *
+ * All the @PostResolve methods of a container are called one at a time, the
+ * higher priority first. Methods of equal priority are called in the order
+ * their services were bound, and those of one class in the order they are
+ * declared. A method that throws (or rejects) stops the sequence, and fails
+ * the resolution of the container.
+ *
+ * Only singletons take part (constants and the results of singleton factories
+ * included), as the container holds no instance of any other binding. A class
+ * may flag several methods, and inherits the flagged methods of its super
+ * classes.
+ *
+ * This decorator will throw if placed on a non-method or a static method of a
+ * class, if placed on a method more than once, or if the priority is not a
+ * number.
+ *
+ * @param priority  The scheduling priority of the method among all the
+ *   @PostResolve methods of a container. Default value is 0.
+ */
+export function PostResolve(priority: number = 0) {
+  /**
+   * @param target   The prototype of the class (we don't allow @PostResolve
+   *   on anything other than a class instance method).
+   * @param methodName   The name of the method.
+   * @param descriptor   The Property Descriptor for the method.
+   * @returns Undefined (nothing), as this decorator does not modify the method
+   *   in any way.
+   */
+  return function (
+    target: any,
+    methodName: string | symbol,
+    descriptor: PropertyDescriptor
+  ) {
+    const hint =
+      targetHint(isFunction(target) ? target : target?.constructor) +
+      "/" +
+      String(methodName)
+
+    if (
+      typeof target !== "object" ||
+      typeof target.constructor !== "function" ||
+      !isFunction(descriptor?.value)
+    ) {
+      throw new Error(
+        "@PostResolve not applied to instance method [" + hint + "]"
+      )
+    }
+    if (!isNumber(priority)) {
+      throw new Error("@PostResolve priority is not a number [" + hint + "]")
+    }
+
+    const methods: PostResolveMetadata[] =
+      Reflect.getOwnMetadata(POSTRESOLVE_METADATA_KEY, target.constructor) ?? []
+    if (methods.some(method => method.methodName === methodName)) {
+      throw new Error("@PostResolve applied multiple times [" + hint + "]")
+    }
+
+    Reflect.defineMetadata(
+      POSTRESOLVE_METADATA_KEY,
+      [...methods, { methodName, priority }],
+      target.constructor
+    )
+  }
+}
+
+/**
+ * This is a helper function used by the container to retrieve the @PostResolve
+ * metadata of a class, which includes the methods flagged by its super
+ * classes: those come first, and a method the class flags again takes the
+ * priority the class gives it.
+ * @param target  The constructor function of the class.
+ * @see PostResolve
+ */
+export function _getPostResolveMetadata(target: any): PostResolveMetadata[] {
+  if (!isFunction(target) || target === Function.prototype) {
+    return []
+  }
+
+  const inherited = _getPostResolveMetadata(Object.getPrototypeOf(target)),
+    own: PostResolveMetadata[] =
+      Reflect.getOwnMetadata(POSTRESOLVE_METADATA_KEY, target) ?? [],
+    // A Map keeps the place of the first entry set for a key, so a method the
+    // class flags again keeps the place of the inherited one.
+    methods = new Map<string | symbol, PostResolveMetadata>()
+
+  inherited
+    .concat(own)
+    .forEach(method => methods.set(method.methodName, method))
+  return [...methods.values()]
 }
 
 
