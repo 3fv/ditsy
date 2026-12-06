@@ -83,6 +83,7 @@ jobs:
           npm install -g "$(node -p "require('./package.json').packageManager")"
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      - run: pnpm test
       # npm performs the trusted-publishing OIDC exchange that this workflow is
       # registered for on npmjs.com.
       - run: npm publish --tag "${{ inputs.dist-tag }}"
