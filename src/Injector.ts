@@ -1,8 +1,17 @@
 /**
- * This is about as close as we can get in Typescript
+ * A value whose `prototype` is a `T`, as a class's is.
  */
-// any-boundary: a constructor of any parameters, so that every class, abstract or not, is assignable
-export type AbstractConstructor<T> = abstract new (...args: any[]) => T
+interface HasPrototype<T> {
+  /** The object the instances inherit from. */
+  prototype: T
+}
+
+/**
+ * Any class whose instances are `T`: abstract or not, and whatever the
+ * visibility of its constructor. `NewableFunction` keeps plain functions out
+ * where `strictBindCallApply` is on.
+ */
+export type AbstractConstructor<T> = NewableFunction & HasPrototype<T>
 
 /**
  * Standard definition of a constructor.

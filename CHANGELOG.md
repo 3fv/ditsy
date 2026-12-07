@@ -23,9 +23,12 @@
   interface whose fields are all optional, and `ProviderConfig` is the resolved
   form, with every field present. The defaults no longer share one `aliases`
   array between providers.
-- **`AbstractConstructor<T>`** is `abstract new (...args: any[]) => T`; it was
-  `Function & { prototype: T }`. Every class, abstract or not, is still an
-  `InjectableId`; a plain function is not. Migration: bind a class.
+- **`AbstractConstructor<T>`** is a `NewableFunction` whose `prototype` is a
+  `T`; it was `Function & { prototype: T }`. Every class, abstract or not and
+  whatever the visibility of its constructor, is still an `InjectableId`; where
+  `strictBindCallApply` is on, a plain function is not. The published 2.0.0
+  typed it `abstract new (...args: any[]) => T`, which rejected a class with a
+  `private` or `protected` constructor. Migration: bind a class.
 - **`ClassConstructor<T>`** is written `new (...args: any[]) => T`; it is the
   same type as the object type with a construct signature it was. `idHint`
   returns a `string`.
