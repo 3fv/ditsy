@@ -1,6 +1,6 @@
 {
   "name": "@3fv/ditsy",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "packageManager": "pnpm@12.26.0",
   "description": "Extended from `async-injection` originally authored by Frank Stock",
   "author": "Jonathan Glanz",
