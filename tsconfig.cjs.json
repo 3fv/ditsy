@@ -3,7 +3,9 @@
   "compilerOptions": {
     "rootDir": "src",
     "outDir": "lib/cjs",
-    "module": "commonjs"
+    "module": "commonjs",
+    "moduleResolution": "bundler",
+    "tsBuildInfoFile": "build/tsbuildinfo/cjs.tsbuildinfo"
   },
   "include": ["src"]
 }

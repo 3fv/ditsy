@@ -1,5 +1,5 @@
-import { InjectableId, Injector } from "./injector.js"
-import { isString, isFunction, isClass } from "@3fv/guard"
+import { InjectableId, Injector } from "./Injector.js"
+import { isString, isClass } from "@3fv/guard"
 import { Option } from "@3fv/prelude-ts"
 import { isId, idHint, targetHint } from "./util.js"
 
@@ -28,21 +28,45 @@ export type OnErrorCallback<T, M> = (
 ) => T | Error | void
 
 /**
+ * The id and the reason a parsed `ErrorReason` holds.
+ */
+export interface ErrorReasonParts {
+  /**
+   * The id the reason is about, or the ids joined by commas.
+   */
+  // any-boundary: an id of any type
+  id: InjectableId<any>
+
+  /**
+   * What went wrong.
+   */
+  // any-boundary: a reason is an error, a message, or any value the caller gave
+  err: any
+}
+
+/**
  * Helper class to ensure we can distinguish between Error instances legitimately returned from Providers, and Errors
  * thrown by Providers.
  * @see resolve.
  */
+// any-boundary: a reason is an error, a message, or any value the caller gave
 export class ErrorReason extends Error {
-  static parse(args: any[]) {
+  /**
+   * Splits the constructor arguments into the id and the reason.
+   *
+   * @param args the arguments the `ErrorReason` was constructed with
+   */
+  static parse(args: any[]): ErrorReasonParts {
     if (isId(args[0])) {
       return {
         err: args[1],
         id: args[0]
       }
-    } else if (args[0] instanceof Map) {
-      const entries = [...args[0].entries()]
+    }
+
+    if (args[0] instanceof Map) {
       return Option.of(
-        entries.reduce(
+        [...args[0].entries()].reduce(
           (pairs, [id, value]) => [
             [...pairs[0], idHint(id)],
             [
@@ -50,8 +74,8 @@ export class ErrorReason extends Error {
               isString(value)
                 ? value
                 : isClass(value)
-                ? targetHint(value)
-                : value
+                  ? targetHint(value)
+                  : value
             ]
           ],
           [Array<string>(), Array<any>()]
@@ -62,37 +86,64 @@ export class ErrorReason extends Error {
           err: values
         }))
         .get()
-    } else {
-      return {
-        id: "NONE",
-        err: args
-      }
+    }
+
+    return {
+      id: "NONE",
+      err: args
     }
   }
 
-  static format(args: any[]) {
+  /**
+   * The message of an `ErrorReason` constructed with `args`.
+   *
+   * @param args the arguments the `ErrorReason` was constructed with
+   */
+  static format(args: any[]): string {
     if (args[1]?.message) {
       return args[1]?.message
     }
 
-    const { id, err } = this.parse(args)
+    const { err } = this.parse(args)
 
-    return err?.message
-      ? err.message
-      : isString(err)
+    return isString(err)
       ? err
       : Array.isArray(err)
-      ? err.map(err => err?.message ?? err.toString()).join(", ")
-      : err?.toString()
+        ? err.map(err => err?.message ?? err.toString()).join(", ")
+        : err?.toString()
   }
 
+  /**
+   * The id the reason is about, or the ids joined by commas.
+   */
   readonly id: InjectableId<any>
+
+  /**
+   * What went wrong.
+   */
   readonly err: any
+
+  /**
+   * The arguments this reason was constructed with.
+   */
   readonly args: any[]
+
+  /**
+   * The reasons of each id, for a reason made of several.
+   */
   readonly details: Map<InjectableId<any>, ErrorReason>
 
+  /**
+   * Creates a reason made of the reasons of several ids.
+   */
   constructor(reasons: Map<InjectableId<any>, ErrorReason>)
+  /**
+   * Creates the reason of one id.
+   */
   constructor(id: InjectableId<any>, err: any)
+  /**
+   * Creates a reason made of several causes.
+   */
   constructor(causes: ErrorReason[])
   constructor(...args: any[]) {
     super(ErrorReason.format(args))
@@ -106,19 +157,28 @@ export class ErrorReason extends Error {
     Object.assign(this, ErrorReason.parse(args))
   }
 
-  get size() {
+  /**
+   * The number of ids with a reason.
+   */
+  get size(): number {
     return this.details.size
   }
 
-  get(id: InjectableId<any>) {
+  /**
+   * The reason of `id`.
+   */
+  get(id: InjectableId<any>): ErrorReason {
     return this.details.get(id)
   }
 
-  toString() {
+  /**
+   * The message of this reason.
+   */
+  toString(): string {
     return this.args[1]?.message
       ? this.args[1]?.message
       : isString(this.args[1])
-      ? this.args[1]
-      : ErrorReason.format(this.args)
+        ? this.args[1]
+        : ErrorReason.format(this.args)
   }
 }

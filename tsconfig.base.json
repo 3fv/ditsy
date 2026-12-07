@@ -1,31 +1,27 @@
 {
   "compilerOptions": {
-    "target": "esnext",
-    "module": "esnext",
-    "lib": [
-      "dom",
-      "esnext"
-    ],
+    "target": "ES2022",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "useDefineForClassFields": true,
+    "moduleDetection": "force",
     "declaration": true,
-    "removeComments": false,
-    "strict": false,
-    "moduleResolution": "bundler",
-    "types": ["node", "jest"],
-    "skipLibCheck": true,
-    "esModuleInterop": true,
-    "composite": true,
-    "incremental": true,
+    "declarationMap": true,
     "sourceMap": true,
     "inlineSources": true,
-    "isolatedModules": true,
+    "composite": true,
+    "incremental": true,
     "experimentalDecorators": true,
-    "emitDecoratorMetadata": true
-  },
-  "exclude": [
-    "node_modules",
-    "lib"
-  ],
-  "include": [
-    "src"
-  ]
+    "emitDecoratorMetadata": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+    "preserveConstEnums": true,
+    "skipLibCheck": true,
+    "strict": false,
+    "strictNullChecks": false,
+    "noImplicitAny": false,
+    "types": ["node"],
+    "preserveWatchOutput": true
+  }
 }

@@ -3,7 +3,7 @@
  * method, or parameter data) as tagged metadata on the class's constructor
  */
 import "reflect-metadata"
-import { InjectableId } from "./injector.js"
+import { AnyConstructor, InjectableId } from "./Injector.js"
 import {
   INJECT_METADATA_KEY,
   INJECTABLE_METADATA_KEY,
@@ -20,70 +20,94 @@ import {
 } from "./constants.js"
 import { isClass, isFunction, isNumber } from "@3fv/guard"
 import { ProviderOptions } from "./providers/index.js"
-import { Scopes } from "./scope.js"
+import { KnownScope, Scopes } from "./scope.js"
 import { targetHint, isNotEmpty } from "./util.js"
 import { Option } from "@3fv/prelude-ts"
 
+/**
+ * The ids injected into the properties of a class, by property.
+ */
 export interface PropertyInjectors {
+  /**
+   * The id injected into the property.
+   */
+  // any-boundary: an id of any type
   [key: string | symbol]: InjectableId<any>
 }
-// Validate that 'target' is a class constructor function.
-function isClassConstructor<T>(target: any): target is T {
-  return isClass(target)
-}
 
-// Ensure consistency in our meta-data name getting/setting.
-function makeParamIdxKey(idx: number): string {
+/**
+ * Ensure consistency in our meta-data name getting/setting.
+ */
+function createParamIdxKey(idx: number): string {
   return `index-${idx}`
 }
 
-// Validate that the specified target is a parameter of a class constructor
+/**
+ * Validate that the specified target is a parameter of a class constructor
+ */
 function validateConstructorParam(
   decorator: string,
-  target: Function,
+  metadataKey: string,
+  target: AnyConstructor<object>,
   idx: number
 ): string {
-  if (!isClassConstructor(target)) {
+  if (!isClass(target)) {
     throw new Error(
       "@" + decorator + " is not valid here [" + targetHint(target) + "]"
     )
   }
-  return makeParamIdxKey(idx)
-}
-
-// Validate the decorator was only applied once.
-function validateSingleConstructorParam(
-  decorator: string,
-  target: Function,
-  idx: number
-): string {
-  const propKey = validateConstructorParam(decorator, target, idx)
-  if (Reflect.hasOwnMetadata(decorator, target, propKey)) {
+  const paramKey = createParamIdxKey(idx)
+  if (Reflect.hasOwnMetadata(metadataKey, target, paramKey)) {
     throw new Error(
       "@" +
         decorator +
-        " applied multiple times [" +
-        target.constructor.name +
+        " applied multiple times to the same parameter [" +
+        targetHint(target) +
         "]"
     )
   }
-  return propKey
+  return paramKey
+}
+
+/**
+ * The options of a singleton: those of any binding, without a scope.
+ */
+// options-shape: the options of a singleton are those of a provider, without a scope
+// type-refinement: a singleton fixes its scope, so its options are the provider options without one
+export type SingletonOptions<T> = Omit<ProviderOptions<T>, "scope">
+
+/**
+ * Defines `value` as the metadata `key` of `target`, once.
+ *
+ * @param key the metadata key
+ * @param value the metadata value
+ * @param target the decorated class
+ * @param reason what is wrong when `key` is already defined
+ */
+function defineMetadataOnce<T>(
+  key: string,
+  value: object | string,
+  target: T,
+  reason: string
+): void {
+  if (Reflect.hasOwnMetadata(key, target)) {
+    throw new Error(reason + " [" + targetHint(target) + "]")
+  }
+  Reflect.defineMetadata(key, value, target)
 }
 
 /**
  * Shortcut for singletons
  *
- * @param {Options} options
- * @returns {(target: unknown) => void}
- * @constructor
+ * @param options the options of the binding, which has no scope of its own
  */
 export function Singleton<
   T,
-  Options extends Omit<ProviderOptions<T>, "scope"> = {}
->(options: Options = {} as Options): (target: unknown) => void {
+  Options extends SingletonOptions<T> = SingletonOptions<T>
+>(options: Options = {} as Options): (target: T) => void {
   return Injectable({
     ...options,
-    scope: "singleton"
+    scope: KnownScope.singleton
   })
 }
 
@@ -93,9 +117,10 @@ export function Singleton<
  * the class into the container. This decorator will throw if not placed on a
  * class declaration, or if placed more than once on a class declaration.
  */
-export function Injectable<T, Options extends ProviderOptions<T> = {}>(
-  options: Options = {} as Options
-) {
+export function Injectable<
+  T,
+  Options extends ProviderOptions<T> = ProviderOptions<T>
+>(options: Options = {} as Options) {
   /**
    * @param target   The constructor function of the class that is being
    *   decorated
@@ -103,12 +128,12 @@ export function Injectable<T, Options extends ProviderOptions<T> = {}>(
    *   constructor in any way.
    */
   return function (target: T) {
-    if (Reflect.hasOwnMetadata(INJECTABLE_METADATA_KEY, target)) {
-      throw new Error(
-        "@Injectable applied multiple times [" + targetHint(target) + "]"
-      )
-    }
-    Reflect.defineMetadata(INJECTABLE_METADATA_KEY, options, target)
+    defineMetadataOnce(
+      INJECTABLE_METADATA_KEY,
+      options,
+      target,
+      "@Injectable applied multiple times"
+    )
     Option.ofNullable(options.scope)
       .filter(isNotEmpty)
       .map(Scope)
@@ -116,23 +141,31 @@ export function Injectable<T, Options extends ProviderOptions<T> = {}>(
   }
 }
 
+/**
+ * Placed just before the class declaration, this class decorator sets the
+ * scope of the class. It throws if the scope is already set, whether by
+ * another `@Scope` or by the `scope` option of `@Injectable`.
+ *
+ * @param scope the scope of the class
+ */
 export function Scope<T>(scope: Scopes) {
   return function (target: T) {
-    if (Reflect.hasOwnMetadata(SCOPE_METADATA_KEY, target)) {
-      throw new Error(
-        "@Scope can not be specified if `scope` is provided in `options` for @Injectable [" +
-          targetHint(target) +
-          "]"
-      )
-    }
-
-    Reflect.defineMetadata(SCOPE_METADATA_KEY, scope, target)
+    defineMetadataOnce(
+      SCOPE_METADATA_KEY,
+      scope,
+      target,
+      "@Scope can not be specified if `scope` is provided in `options` for @Injectable"
+    )
   }
 }
 
+/**
+ * Placed just before a constructor parameter, this parameter decorator injects
+ * the container itself into the parameter.
+ */
 export function InjectContainer() {
   return function (
-    target: Function,
+    target: AnyConstructor<object>,
     parameterName: string | symbol,
     parameterIndex: number
   ) {
@@ -148,43 +181,52 @@ export function InjectContainer() {
  * unable to recognize the type).
  * @param id  The identifier of the bound type that should be injected.
  */
+// any-boundary: an id of any type
 export function Inject(id: InjectableId<any>) {
   /**
    * @param target  The constructor function of the class (we don't allow
    *   @Inject on anything else).
-   * @param parameterName The name of the parameter
-   * @param parameterIndex The ordinal index of the parameter in the function’s
-   *   parameter list
+   * @param paramOrPropertyName The name of the parameter, or of the property
+   * @param paramIndexOrPropDescriptor The ordinal index of the parameter in the
+   *   function’s parameter list, or the descriptor of the property
    * @returns Undefined (nothing), as this decorator does not modify the
    *   parameter in any way.
    */
+  // any-boundary: the target of a decorator is a constructor or a prototype of any class
   return function (
     target: any,
     paramOrPropertyName: string | symbol,
     paramIndexOrPropDescriptor?: number | PropertyDescriptor
   ) {
-    let hint = targetHint(target)
     if (isNumber(paramIndexOrPropDescriptor)) {
+      // raw-null-guard: only an id of undefined is rejected here, and an id of null is passed on
       if (id === undefined) {
-        throw new Error("Undefined id passed to @Inject [" + hint + "]")
-      }
-      const parameterIndex = paramIndexOrPropDescriptor,
-        paramKey = validateSingleConstructorParam(
-          "Inject",
-          target,
-          parameterIndex
+        throw new Error(
+          "Undefined id passed to @Inject [" + targetHint(target) + "]"
         )
-      Reflect.defineMetadata(INJECT_METADATA_KEY, id, target, paramKey)
-    } else {
-      const propertyKey = paramOrPropertyName as string | symbol
-      const props = (Reflect.getMetadata(INJECT_METADATA_PROP_KEY, target) ??
-        {}) as PropertyInjectors
-      if (props[propertyKey]) {
-        throw new Error("Can not inject a property twice")
       }
-      props[propertyKey] = id
-      Reflect.defineMetadata(INJECT_METADATA_PROP_KEY, props, target)
+      validateConstructorParam(
+        "Inject",
+        INJECT_METADATA_KEY,
+        target,
+        paramIndexOrPropDescriptor
+      )
+      Reflect.defineMetadata(
+        INJECT_METADATA_KEY,
+        id,
+        target,
+        createParamIdxKey(paramIndexOrPropDescriptor)
+      )
+      return
     }
+
+    const props = (Reflect.getMetadata(INJECT_METADATA_PROP_KEY, target) ??
+      {}) as PropertyInjectors
+    if (props[paramOrPropertyName]) {
+      throw new Error("Can not inject a property twice")
+    }
+    props[paramOrPropertyName] = id
+    Reflect.defineMetadata(INJECT_METADATA_PROP_KEY, props, target)
   }
 }
 
@@ -197,6 +239,7 @@ export function Inject(id: InjectableId<any>) {
  *   constructor’s parameter list
  * @see Inject
  */
+// any-boundary: the target is the constructor of any class
 export function _getInjectedIdAt(
   target: any,
   parameterIndex: number
@@ -204,8 +247,19 @@ export function _getInjectedIdAt(
   return Reflect.getMetadata(
     INJECT_METADATA_KEY,
     target,
-    makeParamIdxKey(parameterIndex)
+    createParamIdxKey(parameterIndex)
   )
+}
+
+/**
+ * The default an `@Optional` parameter is given.
+ */
+export interface OptionalDefault {
+  /**
+   * The value to supply when the parameter cannot be resolved.
+   */
+  // any-boundary: the default is a value of any type, which the caller must match to the parameter
+  value: any
 }
 
 /**
@@ -215,23 +269,25 @@ export function _getInjectedIdAt(
  * the parameter. WARNING!  It is your responsibility to ensure that alt is of
  * the appropriate type/value.
  */
+// any-boundary: the default is a value of any type, which the caller must match to the parameter
 export function Optional(alt?: any) {
   /**
    * @param target  The constructor function of the class (we don't allow
    *   @Optional on anything else).
-   * @param parameterName The name of the parameter
+   * @param _parameterName The name of the parameter
    * @param parameterIndex The ordinal index of the parameter in the function’s
    *   parameter list
    * @returns Undefined (nothing), as this decorator does not modify the
    *   parameter in any way.
    */
   return function (
-    target: Function,
-    parameterName: string | symbol,
+    target: AnyConstructor<object>,
+    _parameterName: string | symbol,
     parameterIndex: number
   ) {
-    let paramKey = validateSingleConstructorParam(
+    validateConstructorParam(
       "Optional",
+      OPTIONAL_METADATA_KEY,
       target,
       parameterIndex
     )
@@ -239,7 +295,7 @@ export function Optional(alt?: any) {
       OPTIONAL_METADATA_KEY,
       { value: alt },
       target,
-      paramKey
+      createParamIdxKey(parameterIndex)
     )
   }
 }
@@ -255,14 +311,15 @@ export function Optional(alt?: any) {
  * @returns an object containing the value provided in the decorator, or
  *   undefined if no annotation was present.
  */
+// any-boundary: the target is the constructor of any class
 export function _getOptionalDefaultAt(
   target: any,
   parameterIndex: number
-): { value: any } {
+): OptionalDefault {
   return Reflect.getMetadata(
     OPTIONAL_METADATA_KEY,
     target,
-    makeParamIdxKey(parameterIndex)
+    createParamIdxKey(parameterIndex)
   ) // See the @Optional decorator before making any changes here.
 }
 
@@ -280,17 +337,17 @@ export function PostConstruct() {
    * The prototype of the target class (we don't allow
    *   @PostConstruct on anything other than a class instance method.
    *
-   * @param prototypeOrConstructor   class prototype
+   * @param target   class prototype
    * @param methodName   The name of the method.
-   * @param descriptor   The Property Descriptor for the method.
+   * @param _descriptor   The Property Descriptor for the method.
    * @returns Undefined (nothing), as this decorator does not modify the method
    *   in any way.
    */
-  // noinspection JSUnusedLocalSymbols
+  // any-boundary: the target of a decorator is a prototype of any class
   return function (
     target: any,
     methodName: string,
-    descriptor: PropertyDescriptor
+    _descriptor: PropertyDescriptor
   ) {
     if (
       typeof target !== "object" ||
@@ -316,20 +373,13 @@ export function PostConstruct() {
       )
     }
 
-    const rt = Reflect.getMetadata(REFLECT_RETURN, target, methodName)
-    if (rt === Promise) {
-      Reflect.defineMetadata(
-        POSTCONSTRUCT_ASYNC_METADATA_KEY,
-        methodName,
-        target.constructor
-      )
-    } else {
-      Reflect.defineMetadata(
-        POSTCONSTRUCT_SYNC_METADATA_KEY,
-        methodName,
-        target.constructor
-      )
-    }
+    Reflect.defineMetadata(
+      Reflect.getMetadata(REFLECT_RETURN, target, methodName) === Promise
+        ? POSTCONSTRUCT_ASYNC_METADATA_KEY
+        : POSTCONSTRUCT_SYNC_METADATA_KEY,
+      methodName,
+      target.constructor
+    )
   }
 }
 
@@ -337,7 +387,14 @@ export function PostConstruct() {
  * A method flagged with @PostResolve, and the priority it is sequenced by.
  */
 export interface PostResolveMetadata {
+  /**
+   * The name of the flagged method.
+   */
   methodName: string | symbol
+
+  /**
+   * The priority the method is sequenced by: the higher goes first.
+   */
   priority: number
 }
 
@@ -368,7 +425,7 @@ export interface PostResolveMetadata {
  * @param priority  The scheduling priority of the method among all the
  *   @PostResolve methods of a container. Default value is 0.
  */
-export function PostResolve(priority: number = 0) {
+export function PostResolve(priority = 0) {
   /**
    * @param target   The prototype of the class (we don't allow @PostResolve
    *   on anything other than a class instance method).
@@ -377,6 +434,7 @@ export function PostResolve(priority: number = 0) {
    * @returns Undefined (nothing), as this decorator does not modify the method
    *   in any way.
    */
+  // any-boundary: the target of a decorator is a prototype of any class
   return function (
     target: any,
     methodName: string | symbol,
@@ -422,6 +480,7 @@ export function PostResolve(priority: number = 0) {
  * @param target  The constructor function of the class.
  * @see PostResolve
  */
+// any-boundary: the target is the constructor of any class
 export function _getPostResolveMetadata(target: any): PostResolveMetadata[] {
   if (!isFunction(target) || target === Function.prototype) {
     return []
@@ -440,12 +499,30 @@ export function _getPostResolveMetadata(target: any): PostResolveMetadata[] {
   return [...methods.values()]
 }
 
+/**
+ * The `@Factory` method of a class, and the types of its parameters.
+ */
 export interface FactoryMetadata {
+  /**
+   * The name of the static factory method.
+   */
   methodName: string
+
+  /**
+   * The types of the parameters of the method.
+   */
+  // any-boundary: the parameter types of a method are of any type
   params: any[]
 }
 
+/**
+ * Placed just before a static method, this method decorator flags the method
+ * the container calls to make the instance of the class, passing it what is
+ * bound to the types of its parameters. The method returns the instance, or a
+ * promise of it.
+ */
 export function Factory() {
+  // any-boundary: the target of a decorator is the constructor of any class
   return function (
     target: any,
     methodName: string,
