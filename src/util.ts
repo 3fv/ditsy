@@ -1,73 +1,105 @@
-import { isDev } from "./dev.js"
-import {
-  isFunction,
-  isBoolean,
-  isDefined,
-  isString,
-  isSymbol,
-  isClass
-} from "@3fv/guard"
-import { InjectableId } from "./injector.js"
+import { isClass, isDefined, isFunction, isString, isSymbol } from "@3fv/guard"
+// lodash-module: lodash is CommonJS and Node's ESM loader cannot read its named exports, so each function comes from its own module
 import isEmpty from "lodash/isEmpty.js"
+// lodash-module: lodash is CommonJS and Node's ESM loader cannot read its named exports, so each function comes from its own module
 import negate from "lodash/negate.js"
-import { Option } from "@3fv/prelude-ts"
+import { isDev } from "./dev.js"
+import { InjectableId } from "./Injector.js"
 
-export function debug(test: boolean | any, ...args: any[]) {
-  if (isDev && !!test) {
-    args = Option.of(test)
-      .filter(negate(isBoolean))
-      .map(test => [test, ...args])
-      .getOrElse(args)
+/**
+ * What `warn` reads from its surroundings. Every field is optional.
+ */
+export interface WarnOptions {
+  /**
+   * Whether the process runs outside production, where warnings are written.
+   */
+  dev?: boolean
 
-    console.debug(...args)
+  /**
+   * The environment variables of the process: warnings are not written in a
+   * Jest worker, which sets `JEST_WORKER_ID`.
+   */
+  env?: Record<string, string>
+
+  /**
+   * Writes a warning.
+   */
+  // unknown-boundary: a warning is made of values of any type
+  write?: (...args: unknown[]) => void
+}
+
+/**
+ * The resolved warn options: every field present.
+ */
+export type WarnConfig = Required<WarnOptions>
+
+/**
+ * Writes a warning, when `test` is truthy. A `test` that is not a boolean is
+ * the first part of the warning.
+ */
+// unknown-boundary: a warning is made of values of any type
+export type Warn = (test: unknown, ...args: unknown[]) => void
+
+/**
+ * The options `warn` starts with: the process environment, and `console.warn`.
+ */
+export function createWarnDefaultOptions(): WarnConfig {
+  return {
+    dev: isDev,
+    env: process.env as Record<string, string>,
+    // console-primitive: ditsy sits below logger-proxy and writes its warnings to the console by design
+    write: (...args) => console.warn(...args)
   }
 }
 
-export function info(test: boolean | any, ...args: any[]) {
-  if (isDev && !!test) {
-    args = Option.of(test)
-      .filter(negate(isBoolean))
-      .map(test => [test, ...args])
-      .getOrElse(args)
+/**
+ * Builds a `warn` that reads `options` over the defaults.
+ */
+export function createWarn(options: WarnOptions = {}): Warn {
+  const { dev, env, write } = { ...createWarnDefaultOptions(), ...options }
 
-    if (typeof process !== "undefined" && process?.env?.["JEST_WORKER_ID"]) {
-      // IN JEST WORKER, DON'T WARN
+  return (test, ...args) => {
+    if (!dev || !test || env["JEST_WORKER_ID"]) {
       return
     }
-    console.info(...args)
+    write(...(typeof test === "boolean" ? args : [test, ...args]))
   }
 }
 
-export function warn(test: boolean | any, ...args: any[]) {
-  if (isDev && !!test) {
-    args = Option.of(test)
-      .filter(negate(isBoolean))
-      .map(test => [test, ...args])
-      .getOrElse(args)
+/**
+ * Writes a warning in development, except in a Jest worker.
+ */
+export const warn: Warn = createWarn()
 
-    if (typeof process !== "undefined" && process?.env?.["JEST_WORKER_ID"]) {
-      // IN JEST WORKER, DON'T WARN
-      return
-    }
-    console.warn(...args)
-  }
+/**
+ * Help user locate misapplied decorators.
+ */
+export function targetHint<T>(target: T): string {
+  return isFunction(target) ? target.name : target?.toString()
 }
 
-// Help user locate misapplied decorators.
-export function targetHint<T>(target: T) {
-  return isFunction(target)
-    ? target.name ?? target.constructor?.name
-    : target?.toString()
-}
-
-export function isId(id: any): id is InjectableId<any> {
+/**
+ * Whether `id` is an `InjectableId`: a string, a symbol or a class.
+ */
+// unknown-boundary: a value of any type is tested
+export function isId(id: unknown): id is InjectableId<unknown> {
   return isString(id) || isSymbol(id) || isClass(id)
 }
 
-export function idHint(id: InjectableId<any>) {
-  return isFunction(id) ? id.name ?? id.toString() : id?.toString()
+/**
+ * A readable name for `id`.
+ */
+// unknown-boundary: an id of any type has a name
+export function idHint(id: InjectableId<unknown>): string {
+  return isFunction(id) ? id.name : id?.toString()
 }
 
+/**
+ * Whether a value is `null` or `undefined`.
+ */
 export const isNotDefined = negate(isDefined)
 
+/**
+ * Whether `value` is not empty.
+ */
 export const isNotEmpty = negate(isEmpty)
