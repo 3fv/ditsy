@@ -86,9 +86,18 @@ against.
 Those `link:` specifiers reach `pnpm-lock.yaml` too, and a lockfile naming a
 path on one machine installs nowhere else, so the committed lockfile must not
 carry one. `pnpm lockfile:verify` reads the **staged** lockfile and fails when
-it does; the husky pre-commit hook runs it, so a commit cannot take one. Clear
-it from the staged lockfile yourself when the hook stops you — no script
-reinstalls to paper over it.
+it does; the husky pre-commit hook runs it, so a commit cannot take one.
+
+Write the lockfile for a commit with `SKIP_LOCAL=1`, which leaves every
+dependency alone:
+
+    SKIP_LOCAL=1 pnpm install --lockfile-only --force
+
+Use that, never `--ignore-pnpmfile`. The hook still runs under `SKIP_LOCAL`, so
+pnpm still records this file's checksum in the lockfile; `--ignore-pnpmfile`
+drops the field and `pnpm install --frozen-lockfile` then fails with
+`ERR_PNPM_LOCKFILE_CONFIG_MISMATCH`. A plain `pnpm install` afterwards puts the
+links back.
 
 ## Releasing
 

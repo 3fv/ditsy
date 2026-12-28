@@ -8,10 +8,18 @@
  * hook runs `pnpm lockfile:verify` against the staged lockfile and refuses a
  * commit that carries them.
  *
+ * `SKIP_LOCAL=1` leaves every dependency alone, which is how the lockfile is
+ * written for a commit: the hook still runs, so pnpm still records this file's
+ * checksum in the lockfile, where `--ignore-pnpmfile` would drop it and make
+ * `pnpm install --frozen-lockfile` fail with
+ * `ERR_PNPM_LOCKFILE_CONFIG_MISMATCH`.
+ *
  * The hook never throws: an error is logged and the manifest stays as it was.
  */
-/** Node's path module. */
-const Path = require("node:path"),
+/** Whether the local checkouts are left out, so dependencies resolve normally. */
+const SkipLocal = process.env.SKIP_LOCAL === "1",
+  /** Node's path module. */
+  Path = require("node:path"),
   /** Node's file system module. */
   Fs = require("node:fs"),
   /** The repository directory. */
@@ -67,6 +75,9 @@ function findLocalPackages() {
  */
 function readPackage(pkg) {
   try {
+    if (SkipLocal) {
+      return pkg
+    }
     const local = findLocalPackages()
 
     for (const field of DependencyFields) {
