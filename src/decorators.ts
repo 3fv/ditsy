@@ -7,6 +7,7 @@ import { AnyConstructor, InjectableId } from "./Injector.js"
 import {
   INJECT_METADATA_KEY,
   INJECTABLE_METADATA_KEY,
+  LIFECYCLE_METADATA_KEY,
   OPTIONAL_METADATA_KEY,
   POSTCONSTRUCT_ASYNC_METADATA_KEY,
   POSTCONSTRUCT_SYNC_METADATA_KEY,
@@ -75,6 +76,48 @@ function validateConstructorParam(
 // options-shape: the options of a singleton are those of a provider, without a scope
 // type-refinement: a singleton fixes its scope, so its options are the provider options without one
 export type SingletonOptions<T> = Omit<ProviderOptions<T>, "scope">
+
+/**
+ * A decorator `applyDecorators` composes: one of the three kinds the language
+ * applies to a class, to a method or to a property.
+ */
+export type AnyDecorator = ClassDecorator | MethodDecorator | PropertyDecorator
+
+/**
+ * Composes `decorators` into the one decorator that applies each of them, in
+ * the order they are given. The result serves every placement: it applies a
+ * class decorator when the target is a constructor and no descriptor came with
+ * it, and a member decorator otherwise.
+ *
+ * @param decorators the decorators to apply, in order
+ */
+export function applyDecorators(...decorators: AnyDecorator[]) {
+  /**
+   * @param target the decorated class, or the prototype that holds the member
+   * @param propertyKey the name of the member, for a member decorator
+   * @param descriptor the descriptor of the member, for a method decorator
+   * @returns Undefined (nothing); each composed decorator applies itself.
+   */
+  return <V>(
+    target: object,
+    propertyKey?: string | symbol,
+    descriptor?: TypedPropertyDescriptor<V>
+  ) => {
+    decorators.forEach(decorator => {
+      if (isFunction(target) && !descriptor) {
+        const applyToClass = decorator as ClassDecorator
+
+        applyToClass(target)
+        return
+      }
+      // A property decorator takes the two arguments it reads and ignores the
+      // descriptor, which is undefined where one is placed anyway.
+      const applyToMember = decorator as MethodDecorator
+
+      applyToMember(target, propertyKey, descriptor)
+    })
+  }
+}
 
 /**
  * Defines `value` as the metadata `key` of `target`, once.
@@ -369,6 +412,18 @@ export function PostConstruct() {
       throw new Error(
         "@PostConstruct applied multiple times [" +
           targetHint(target.constructor) +
+          "]"
+      )
+    }
+    // The class decorators of a class run after its method decorators, so an
+    // `@Lifecycle` on this very class is not written yet; one on a super class
+    // is, and the container starts such a class through its `start` instead.
+    if (Reflect.hasMetadata(LIFECYCLE_METADATA_KEY, target.constructor)) {
+      throw new Error(
+        "@PostConstruct can not be combined with @Lifecycle [" +
+          targetHint(target.constructor) +
+          "/" +
+          methodName +
           "]"
       )
     }

@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+### Added
+
+- **Lifecycle services.** `Lifecycle` is a service the container starts and
+  stops; it extends `AsyncDisposable`, and `BaseLifecycle` implements the
+  start/stop bookkeeping, with the work supplied by `onStart` and `onStop`. The
+  class decorator `Lifecycle()` flags a class; `LifecycleInjectable(options)`
+  and `SingletonLifecycle(options)` flag it and make it bindable in one. A
+  flagged class must carry `start` and `stop`, the container starts it by
+  treating `start` as its `@PostConstruct`, and the two decorators are therefore
+  mutually exclusive.
+- **`Container.destroy()`** stops and disposes every instance the container
+  handed out, newest first, and `Container` implements `AsyncDisposable` by
+  destroying itself, so `await using` releases a container's services. A flagged
+  instance is stopped, then every instance is given the first disposer it
+  carries (`[Symbol.asyncDispose]`, else `[Symbol.dispose]`) whatever its scope
+  and whatever decorators its class has. Failures are gathered into one
+  `ErrorReason` rather than ending the sweep.
+- **`Provider.registeredInstances`** and `Provider.registeredEntries`, with the
+  `InstanceRef`, `RegisteredRef` and `RegisteredInstance` they are built on: a
+  provider records what it produces, weakly, so `destroy()` can reach instance
+  scoped values without keeping them alive. Reading either getter drops the
+  references whose instances were collected. A subclass of `Provider` that
+  already declares `register`, `registered`, `registeredEntries` or
+  `registeredInstances`, or of `Container` that declares `destroy`, now collides
+  with these.
+- **`applyDecorators(...decorators)`** composes decorators into one, for a
+  class, a method or a property; `AnyDecorator` is what it composes.
+- **`isLifecycle(val): val is ClassConstructor<Lifecycle>`**, the type guard for
+  the flag. It asks about a **class**, not an instance, because that is what the
+  flag belongs to and what `bindClass` has before anything is constructed; to
+  ask about a value, pass its class (`isLifecycle(_constructorOf(value))`).
+- **`isDisposable(value)`** in `./util`, re-exported from the root beside the
+  `Lifecycle` decorator, and the `LIFECYCLE_METADATA_KEY` metadata key.
+  `_constructorOf(value)` is also in `./util` but is not re-exported from the
+  root: it reads a property of any value and says nothing about a lifecycle.
+
+## 2.0.1 / 2026-12-07
+
 ### Changed (breaking)
 
 - Requires `@3fv/guard` 2, `@3fv/deferred` 2 and `@3fv/prelude-ts` 1.1.

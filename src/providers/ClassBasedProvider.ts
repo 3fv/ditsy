@@ -279,7 +279,7 @@ export class ClassBasedProvider<
     const args = params.map(p => p.fulfilled)
 
     if (!this.hasFactory) {
-      return Reflect.construct(this.maker, args)
+      return this.register(Reflect.construct(this.maker, args))
     }
 
     return asOption(this.getFactoryMetadata())
@@ -292,8 +292,8 @@ export class ClassBasedProvider<
         const result = factoryFn.apply(this.maker, args)
         // promise-primitive: a factory method may give the instance or the promise of one
         return isPromise(result)
-          ? result.then(value => this.checkFactoryValue(value))
-          : this.checkFactoryValue(result)
+          ? result.then(value => this.register(this.checkFactoryValue(value)))
+          : this.register(this.checkFactoryValue(result))
       })
       .get()
   }

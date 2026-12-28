@@ -13,7 +13,7 @@ export class ConstantProvider<T> extends Provider<T> {
    */
   constructor(constant: T) {
     super()
-    this.singleton = State.create<T>(null, undefined, constant)
+    this.singleton = State.create<T>(null, undefined, this.register(constant))
   }
 
   /**

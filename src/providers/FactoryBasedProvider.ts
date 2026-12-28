@@ -42,7 +42,7 @@ export class FactoryBasedProvider<
     return State.create<T, M>(
       null,
       undefined,
-      (this.maker as SyncFactory<T>)(this.injector)
+      this.register((this.maker as SyncFactory<T>)(this.injector))
     )
   }
 

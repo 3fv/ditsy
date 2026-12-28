@@ -1,4 +1,11 @@
-import { isClass, isDefined, isFunction, isString, isSymbol } from "@3fv/guard"
+import {
+  isClass,
+  isDefined,
+  isFunction,
+  isObject,
+  isString,
+  isSymbol
+} from "@3fv/guard"
 // lodash-module: lodash is CommonJS and Node's ESM loader cannot read its named exports, so each function comes from its own module
 import isEmpty from "lodash/isEmpty.js"
 // lodash-module: lodash is CommonJS and Node's ESM loader cannot read its named exports, so each function comes from its own module
@@ -92,6 +99,53 @@ export function isId(id: unknown): id is InjectableId<unknown> {
 // unknown-boundary: an id of any type has a name
 export function idHint(id: InjectableId<unknown>): string {
   return isFunction(id) ? id.name : id?.toString()
+}
+
+/**
+ * Whether `value` carries a disposer, asynchronous or synchronous. A disposer
+ * belongs to the object, so this says nothing about the scope of a binding or
+ * about any decorator the class of the value carries.
+ */
+// unknown-boundary: a value of any type is tested for a disposer
+export function isDisposable(value: unknown): boolean {
+  if (!isObject(value)) {
+    return false
+  }
+  // type-refinement: only the two disposers of the value are read, and either may be absent
+  const disposable = value as Partial<AsyncDisposable & Disposable>
+
+  try {
+    return (
+      isFunction(disposable[Symbol.asyncDispose]) ||
+      isFunction(disposable[Symbol.dispose])
+    )
+  } catch {
+    // A proxy may refuse a property its target does not declare. A value that
+    // will not say whether it has a disposer is not disposed, and asking must
+    // not fail the binding that is merely storing it.
+    return false
+  }
+}
+
+/**
+ * This is a helper function used by the container and its providers to read
+ * the class of a value they hold, which they ask `isLifecycleClass` about. A proxy
+ * may refuse a property its target does not declare, and a value that will not
+ * say which class it has is treated as having none.
+ *
+ * @param value  The value whose class is read.
+ */
+// unknown-boundary: a value of any type is asked for its class
+export function _constructorOf(value: unknown): unknown {
+  if (!isObject(value)) {
+    return undefined
+  }
+
+  try {
+    return (value as object).constructor
+  } catch {
+    return undefined
+  }
 }
 
 /**

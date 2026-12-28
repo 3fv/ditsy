@@ -1,4 +1,5 @@
 export * from "./decorators.js"
+export * from "./Lifecycle.js"
 export * from "./Injector.js"
 export * from "./Binder.js"
 export * from "./Container.js"

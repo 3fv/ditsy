@@ -5,6 +5,9 @@ import { Injector, InjectableId } from "../Injector.js"
 import defaults from "lodash/defaults.js"
 import { OnErrorCallback } from "../error.js"
 import { Scopes, KnownScope } from "../scope.js"
+import { isDefined } from "@3fv/guard"
+import { _constructorOf, isDisposable } from "../util.js"
+import { isLifecycle } from "../Lifecycle.js"
 
 /**
  * Type definition for functions that return a value.
@@ -66,6 +69,58 @@ export function createProviderDefaultOptions(): ProviderOptions {
 }
 
 /**
+ * A reference to an instance a provider handed out that does not keep it
+ * alive. A `WeakRef` is one, and a test may supply its own.
+ */
+export interface InstanceRef {
+  /**
+   * The instance, or undefined once it has been collected.
+   */
+  deref(): object
+}
+
+/**
+ * A reference a provider holds, and the place of its instance in the order
+ * every provider made its instances in.
+ */
+export interface RegisteredRef {
+  /**
+   * The reference that does not keep the instance alive.
+   */
+  ref: InstanceRef
+
+  /**
+   * When the instance was made, counted across every provider.
+   */
+  sequence: number
+}
+
+/**
+ * An instance a provider handed out that is still alive, and when it was made.
+ */
+export interface RegisteredInstance {
+  /**
+   * The instance.
+   */
+  instance: object
+
+  /**
+   * When the instance was made, counted across every provider.
+   */
+  sequence: number
+}
+
+/**
+ * Counts the instances the providers of the process hand out. A container
+ * destroys what it holds in the reverse of this order, which is the reverse of
+ * the order the instances were constructed in: a dependency is constructed
+ * before the instance that asked for it, so it is destroyed after it. The
+ * order ids were bound in does not say that, as a class may be bound before
+ * the classes it depends on.
+ */
+let instanceSequence = 0
+
+/**
  * Internally all InjectableIds are mapped to an abstract Provider<T>.
  * A Provider may choose to return a singleton or a new value each time it is queried.
  */
@@ -106,6 +161,94 @@ export abstract class Provider<T = any, M = any> {
    * and will remain undefined for non-Singleton Providers. Default value is undefined (e.g. not a Singleton).
    */
   protected singleton?: State<T> = undefined
+
+  /**
+   * The instances this provider handed out that a container destroys, in the
+   * order they were made. The references are weak, so an instance scoped value
+   * the application has dropped is collected rather than held until the
+   * container is destroyed.
+   */
+  protected readonly registered: RegisteredRef[] = []
+
+  /**
+   * The instances this provider has recorded, so that one it provides more
+   * than once keeps the one place it was first given. A value reaches
+   * `register` twice where an error handler supplies the instance the failed
+   * one was invoked on, and again where a factory settles a promise this
+   * provider had already recovered.
+   */
+  private readonly registeredOnce = new WeakSet<object>()
+
+  /**
+   * Records `obj` for the container to destroy, once, and gives it back.
+   *
+   * Only a value that carries a disposer, or an instance of a class flagged by
+   * `@Lifecycle`, is recorded: anything else has nothing to do when the
+   * container is destroyed. A disposer belongs to the object, so the scope of
+   * this provider and the decorators of the class play no part in the choice.
+   *
+   * @param obj what this provider is about to provide
+   */
+  protected register<T>(obj: T): T {
+    if (!isDisposable(obj) && !isLifecycle(_constructorOf(obj))) {
+      return obj
+    }
+
+    const instance = obj as object
+
+    if (this.registeredOnce.has(instance)) {
+      return obj
+    }
+    this.registeredOnce.add(instance)
+
+    instanceSequence += 1
+    this.registered.push({
+      ref: new WeakRef(instance),
+      sequence: instanceSequence
+    })
+
+    return obj
+  }
+
+  /**
+   * The instances this provider handed out that are still alive, in the order
+   * they were made, each with its place in that order.
+   *
+   * Reading this drops the references whose instances were collected, so a
+   * provider that hands out many instance scoped values does not grow without
+   * bound while its container lives.
+   */
+  get registeredEntries(): RegisteredInstance[] {
+    const live = Array<RegisteredInstance>()
+    // The live references are moved to the front and the array is then cut to
+    // length. Rewriting it from a spread (`splice(0, length, ...live)`) would
+    // pass one argument per reference and exceed the argument limit of the
+    // call stack, which is the very case this compaction exists for.
+    let kept = 0
+
+    this.registered.forEach(entry => {
+      // The reference is read once: a second read could find it collected.
+      const instance = entry.ref.deref()
+
+      if (!isDefined(instance)) {
+        return
+      }
+      this.registered[kept] = entry
+      kept += 1
+      live.push({ instance, sequence: entry.sequence })
+    })
+    this.registered.length = kept
+
+    return live
+  }
+
+  /**
+   * The instances this provider handed out that are still alive, in the order
+   * they were made.
+   */
+  get registeredInstances(): object[] {
+    return this.registeredEntries.map(({ instance }) => instance)
+  }
 
   /**
    * This is the workhorse method of the Provider, and is invoked directly or indirectly by both Injector.get and

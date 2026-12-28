@@ -67,8 +67,9 @@ export abstract class BindableProvider<
       // Error handler has no opinion, so provideAsState a state that reflects the error we just caught.
       // raw-null-guard: a handler that gives null supplies null as the replacement, and only undefined means it has no opinion
       if (handlerResult === undefined) throw err
-      // Error handler provided a valid (fully resolved) replacement.
-      return handlerResult as T
+      // Error handler provided a valid (fully resolved) replacement, which the
+      // container destroys like any other value this provider handed out.
+      return this.register(handlerResult as T)
     }
     // No error handler, provideAsState a state that reflects the error we just caught.
     throw err
@@ -113,7 +114,7 @@ export abstract class BindableProvider<
         throw err
       }
       // Error handler provided a replacement, so change the State that we returned from pending to resolved.
-      return handlerResult as T
+      return this.register(handlerResult as T)
     }
   }
 }

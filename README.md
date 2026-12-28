@@ -42,6 +42,8 @@ asks it for every id it does not bind itself.
 | `whenReady()`, `resolveAll()`             | (waits) for every provider, then for every `@PostResolve` |
 | `isIdKnown(id, ascending?)`               | (asks) whether the id is bound, in the parents on request |
 | `removeBinding(id, ascending?)`           | (removes) the binding, from the parents on request        |
+| `destroy()`                               | (stops and disposes) every instance it handed out         |
+| `[Symbol.asyncDispose]()`                 | (destroys) the container, for `await using`               |
 
 Every `bind` method returns the container. Nothing can be bound once resolution
 has begun (`whenReady`, `resolveAll` or `resolve`), and an id, or an alias, can
@@ -83,23 +85,116 @@ const handler = container.get(TransactionHandler)
 
 ### Decorators
 
-| Decorator            | Placed on               | Effect                                                             |
-| -------------------- | ----------------------- | ------------------------------------------------------------------ |
-| `@Injectable(opts?)` | a class                 | marks it as bindable; `opts` are the options of its binding        |
-| `@Singleton(opts?)`  | a class                 | `@Injectable` with the `singleton` scope                           |
-| `@Scope(name)`       | a class                 | sets its scope                                                     |
-| `@Inject(id)`        | a parameter, a property | injects what is bound to `id` rather than to the parameter's type  |
-| `@InjectContainer()` | a parameter             | injects the container                                              |
-| `@Optional(value?)`  | a parameter             | supplies `value` when nothing is bound to the parameter            |
-| `@PostConstruct()`   | an instance method      | runs once the instance exists; may return a promise                |
-| `@PostResolve(n?)`   | an instance method      | runs with the container once everything is resolved (priority `n`) |
-| `@Factory()`         | a static method         | makes the instance in place of the constructor                     |
+| Decorator                  | Placed on               | Effect                                                             |
+| -------------------------- | ----------------------- | ------------------------------------------------------------------ |
+| `@Injectable(opts?)`       | a class                 | marks it as bindable; `opts` are the options of its binding        |
+| `@Singleton(opts?)`        | a class                 | `@Injectable` with the `singleton` scope                           |
+| `@Scope(name)`             | a class                 | sets its scope                                                     |
+| `@Lifecycle()`             | a class                 | flags it as a service the container starts and stops               |
+| `@LifecycleInjectable(o?)` | a class                 | `@Injectable` and `@Lifecycle` in one                              |
+| `@SingletonLifecycle(o?)`  | a class                 | `@Singleton` and `@Lifecycle` in one                               |
+| `@Inject(id)`              | a parameter, a property | injects what is bound to `id` rather than to the parameter's type  |
+| `@InjectContainer()`       | a parameter             | injects the container                                              |
+| `@Optional(value?)`        | a parameter             | supplies `value` when nothing is bound to the parameter            |
+| `@PostConstruct()`         | an instance method      | runs once the instance exists; may return a promise                |
+| `@PostResolve(n?)`         | an instance method      | runs with the container once everything is resolved (priority `n`) |
+| `@Factory()`               | a static method         | makes the instance in place of the constructor                     |
 
 A `@PostConstruct` method that returns a promise must declare `Promise` as its
 return type, and the instance is put into service once the promise resolves. The
 container does not run `@PostConstruct` on a value a factory returns.
 `@PostResolve` methods run for singletons only, one at a time, the higher
 priority first.
+
+`applyDecorators(...decorators)` composes decorators into one, and is what
+`@LifecycleInjectable` and `@SingletonLifecycle` are built from. It serves every
+placement: a class, a method or a property.
+
+### Lifecycle
+
+A service that holds resources — a connection, a server, a worker — implements
+`Lifecycle`, which extends the language's own `AsyncDisposable`:
+
+```ts
+interface Lifecycle extends AsyncDisposable {
+  start(): Promise<void>
+  stop(): Promise<void>
+  isRunning(): boolean
+}
+```
+
+`BaseLifecycle` implements the bookkeeping: `start` and `stop` each run their
+hook once however many times they are called, disposing an instance stops it,
+and a subclass supplies the work in `onStart` and `onStop` without ever calling
+either itself. A service counts as started before `onStart` is awaited, so a
+`stop` after a failed start still runs `onStop` to release whatever that start
+had acquired.
+
+```ts
+import { BaseLifecycle, Container, SingletonLifecycle } from "@3fv/ditsy"
+
+@SingletonLifecycle()
+class Database extends BaseLifecycle {
+  private pool: Pool
+
+  protected async onStart(): Promise<void> {
+    this.pool = await openPool()
+  }
+
+  protected async onStop(): Promise<void> {
+    await this.pool.close()
+  }
+}
+
+await using container = await new Container().bindClass(Database).whenReady()
+container.get(Database).isRunning() // true: start() ran during whenReady()
+// the scope ends: Database.stop() runs, then its disposer
+```
+
+`@Lifecycle()` only sets a flag; it does not make a class bindable. Pair it with
+`@Injectable` or `@Singleton`, or use `@LifecycleInjectable` or
+`@SingletonLifecycle`, which apply both at once. The container asserts a flagged
+class has `start` and `stop`, and starts it by treating `start` as its
+`@PostConstruct` — so the two are mutually exclusive, and a class that carries
+both is rejected where it is declared.
+
+`isLifecycle(val)` is the type guard for the flag, narrowing to
+`ClassConstructor<Lifecycle>`. It asks about a **class**, not an instance — the
+flag belongs to the class, and the container has the class first. To ask about a
+value, pass its class: `isLifecycle(_constructorOf(value))`, with
+`_constructorOf` from `@3fv/ditsy/util`.
+
+Because `start` returns a promise, an **instance scoped** lifecycle service is
+read with `resolve`, not `get`, exactly like any other asynchronous tree. A
+singleton is resolved by `whenReady()`, after which `get` reads it.
+
+`destroy()` tears the container down: it walks every instance the container
+handed out, newest first, stops the ones whose class is flagged, and then runs
+the first disposer each one carries — `[Symbol.asyncDispose]` if it has one,
+otherwise `[Symbol.dispose]`, never both. A disposer belongs to the object, so a
+plain `Disposable` constant or factory result is disposed too, with no ditsy
+decorator anywhere on it. One instance that fails does not end the sweep: the
+rest are destroyed and the reasons are thrown together as an `ErrorReason`.
+Calling `destroy()` again does nothing, and the parent of a container is left
+alone, as a child does not own it.
+
+Instance scoped values are held weakly, so the container never keeps one alive;
+one the application has already dropped may have been collected, and is then
+left out of the sweep. Singletons are always destroyed.
+
+The order is the reverse of the order the instances were **constructed** in, not
+the reverse of the order their ids were **bound** in: a class may be bound
+before the classes it depends on, while a dependency is always constructed
+before the instance that asked for it. A dependency is therefore destroyed after
+its dependent, whatever order the two were bound in.
+
+Two things to know about a sweep that goes by what an object carries rather than
+by what its class declares. A value that merely looks disposable is treated as
+disposable — a permissive proxy that answers every property with a function has
+its `[Symbol.asyncDispose]` called — so wrap such a value, or bind it behind a
+factory that returns a plain object. And a service resolved _after_ `destroy()`
+is constructed normally but never swept, because the container is already
+destroyed; treat a destroyed container as spent.
 
 ### Asynchronous values
 

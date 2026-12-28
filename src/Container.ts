@@ -1,5 +1,5 @@
 import { Deferred } from "@3fv/deferred"
-import { isFunction, isObject, isString } from "@3fv/guard"
+import { isDefined, isFunction, isObject, isString } from "@3fv/guard"
 import { asOption } from "@3fv/prelude-ts"
 import { match } from "ts-pattern"
 // lodash-module: lodash is CommonJS and Node's ESM loader cannot read its named exports, so each function comes from its own module
@@ -9,6 +9,8 @@ import { Binder } from "./Binder.js"
 import {
   CONTAINER_ID,
   INJECTABLE_METADATA_KEY,
+  POSTCONSTRUCT_ASYNC_METADATA_KEY,
+  POSTCONSTRUCT_SYNC_METADATA_KEY,
   SCOPE_METADATA_KEY
 } from "./constants.js"
 import { _getPostResolveMetadata, PostResolveMetadata } from "./decorators.js"
@@ -18,6 +20,7 @@ import {
   ClassConstructor,
   InjectableId
 } from "./Injector.js"
+import { isLifecycle, Lifecycle } from "./Lifecycle.js"
 import {
   AsyncFactory,
   AsyncFactoryBasedProvider,
@@ -29,7 +32,13 @@ import {
   SyncFactory
 } from "./providers/index.js"
 import { State, StateStatusKind } from "./State.js"
-import { isNotDefined, isNotEmpty, targetHint, warn } from "./util.js"
+import {
+  _constructorOf,
+  isNotDefined,
+  isNotEmpty,
+  targetHint,
+  warn
+} from "./util.js"
 
 /**
  * A `@PostResolve` method of a singleton held by a container.
@@ -49,10 +58,32 @@ interface PostResolveInvocation extends PostResolveMetadata {
 }
 
 /**
+ * An instance a container destroys, and where it came from.
+ */
+interface DestroyableInstance {
+  /**
+   * The id the provider that made the instance is bound to
+   */
+  // any-boundary: an id of any type
+  id: InjectableId<any>
+
+  /**
+   * The instance to destroy
+   */
+  // any-boundary: the instance is of any class
+  instance: any
+
+  /**
+   * When the instance was made, counted across every provider
+   */
+  sequence: number
+}
+
+/**
  * Binder and Injector (aka Container) to handle (a)synchronous dependency
  * management.
  */
-export class Container implements Binder {
+export class Container implements Binder, AsyncDisposable {
   /**
    * initialization `Deferred<Container>`
    */
@@ -63,6 +94,11 @@ export class Container implements Binder {
    * resolved by then, but the container is not ready until they complete
    */
   private postResolving = false
+
+  /**
+   * Whether this container has been destroyed, so that it is destroyed once
+   */
+  private destroyed = false
 
   /**
    * Map of IDs to Providers
@@ -358,6 +394,122 @@ export class Container implements Binder {
     return Promise.resolve(state.fulfilled)
   }
 
+  /**
+   * The instances this container handed out that it destroys, the newest
+   * first, each with an id of the provider that made it.
+   *
+   * The order is the reverse of the order the instances were constructed in,
+   * which the providers count as they hand them out; it is not the reverse of
+   * the order their ids were bound in, because a class may be bound before the
+   * classes it depends on. A dependency is constructed before the instance
+   * that asked for it, so it is destroyed after it.
+   *
+   * A provider bound to several aliases is walked once, and the container
+   * leaves itself out: it is bound to itself, so the sweep would otherwise
+   * reach its own disposer.
+   */
+  private destroyableInstances(): DestroyableInstance[] {
+    const providers = new Set<Provider>(),
+      instances = new Set<object>(),
+      items = Array<DestroyableInstance>()
+
+    this.providers.forEach((provider, id) => {
+      if (providers.has(provider)) {
+        return
+      }
+      providers.add(provider)
+
+      provider.registeredEntries.forEach(({ instance, sequence }) => {
+        // The container is bound to itself, and destroying it here would
+        // re-enter this very sweep.
+        if (instance === this || instances.has(instance)) {
+          return
+        }
+        instances.add(instance)
+        items.push({ id, instance, sequence })
+      })
+    })
+
+    return items.sort((left, right) => right.sequence - left.sequence)
+  }
+
+  /**
+   * Stops `instance` when it is a `Lifecycle`, then disposes it through the
+   * first disposer it carries. The disposer belongs to the object, so an
+   * instance of any class is disposed, whatever its scope and whatever
+   * decorators its class has.
+   *
+   * @param instance the instance to destroy
+   */
+  // any-boundary: the instances of any class are destroyed
+  private async destroyInstance(instance: any): Promise<void> {
+    // The flag belongs to the class, so the instance is asked about through it.
+    if (isLifecycle(_constructorOf(instance))) {
+      await (instance as Lifecycle).stop()
+    }
+
+    // type-refinement: only the two disposers of the instance are read, and either may be absent
+    const disposable = instance as Partial<AsyncDisposable & Disposable>
+
+    if (isFunction(disposable[Symbol.asyncDispose])) {
+      await disposable[Symbol.asyncDispose]()
+      return
+    }
+    if (isFunction(disposable[Symbol.dispose])) {
+      disposable[Symbol.dispose]()
+    }
+  }
+
+  /**
+   * Stops and disposes every instance this container handed out, the newest
+   * first, and marks the container destroyed; a second call does nothing.
+   *
+   * An instance of a class the `@Lifecycle` decorator flagged is stopped
+   * before it is disposed. Every instance that carries a disposer is disposed,
+   * singleton or not and decorated or not, because a disposer belongs to the
+   * object. An instance scoped value the application has already dropped may
+   * have been collected, and is then left out.
+   *
+   * One instance that fails does not end the sweep: the rest are destroyed,
+   * and the reasons are thrown together as an `ErrorReason`. The parent of
+   * this container is left alone, as a child does not own it.
+   */
+  async destroy(): Promise<void> {
+    if (this.destroyed) {
+      return
+    }
+    // The sweep reaches the instances this container holds, among them the
+    // containers it binds; the flag is set first so a container that is bound
+    // to itself does not re-enter this method.
+    this.destroyed = true
+
+    // any-boundary: an id of any type, and a reason of any type
+    const errors = new Map<InjectableId<any>, any>()
+
+    for (const { id, instance } of this.destroyableInstances()) {
+      try {
+        await this.destroyInstance(instance)
+      } catch (err) {
+        warn("Failed to destroy", id, err)
+        const previous = errors.get(id)
+
+        errors.set(id, isDefined(previous) ? [previous, err].flat() : err)
+      }
+    }
+
+    if (errors.size > 0) {
+      throw new ErrorReason(errors)
+    }
+  }
+
+  /**
+   * @inheritDoc
+   * Destroys the container, so `await using` releases its services.
+   */
+  async [Symbol.asyncDispose](): Promise<void> {
+    return await this.destroy()
+  }
+
   // noinspection JSUnusedGlobalSymbols
   /**
    * This method is not part of the Binding interface, because it is highly
@@ -436,6 +588,10 @@ export class Container implements Binder {
       )
     }
 
+    if (isLifecycle(constructor)) {
+      this.prepareLifecycle(constructor)
+    }
+
     asOption(Reflect.getMetadata(SCOPE_METADATA_KEY, constructor))
       .filter(isString)
       .filter(isNotEmpty)
@@ -450,6 +606,47 @@ export class Container implements Binder {
     )
     this.addProvider(id, provider, options)
     return this
+  }
+
+  /**
+   * Readies a class the `@Lifecycle` decorator flagged: it must carry `start`
+   * and `stop`, and the container starts it by registering `start` as its post
+   * construct method, which the class provider already invokes.
+   *
+   * @param constructor the flagged class
+   */
+  private prepareLifecycle<T>(constructor: ClassConstructor<T>): void {
+    const missing = ["start", "stop"].filter(
+      name => !isFunction(constructor.prototype?.[name])
+    )
+
+    if (isNotEmpty(missing)) {
+      throw new Error(
+        "@Lifecycle class is missing " +
+          missing.join("/") +
+          " [" +
+          targetHint(constructor) +
+          "]"
+      )
+    }
+
+    // The post construct method is read through the prototype chain, so a
+    // class already carries the `start` of a flagged super class that was
+    // bound before it, and binding the same class twice writes once.
+    if (
+      [POSTCONSTRUCT_SYNC_METADATA_KEY, POSTCONSTRUCT_ASYNC_METADATA_KEY].some(
+        key => Reflect.hasMetadata(key, constructor)
+      )
+    ) {
+      return
+    }
+
+    // `start` gives a promise back, so it is the asynchronous kind.
+    Reflect.defineMetadata(
+      POSTCONSTRUCT_ASYNC_METADATA_KEY,
+      "start",
+      constructor
+    )
   }
 
   /**

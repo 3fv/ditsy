@@ -25,6 +25,9 @@ export const POSTCONSTRUCT_ASYNC_METADATA_KEY = "POSTCONSTRUCT_ASYNC_KEY"
 /** The metadata key of the `@PostResolve` methods of a class. */
 export const POSTRESOLVE_METADATA_KEY = "POSTRESOLVE_KEY"
 
+/** The metadata key flagging a class the `@Lifecycle` decorator marked. */
+export const LIFECYCLE_METADATA_KEY = "LIFECYCLE_KEY"
+
 /** The metadata key of the synchronous dispose method of a class. */
 export const DISPOSE_SYNC_METADATA_KEY = "DISPOSE_SYNC_KEY"
 

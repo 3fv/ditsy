@@ -19,8 +19,12 @@ export class AsyncFactoryBasedProvider<
    */
   @Bind
   protected createState() {
+    // promise-primitive: the value is recorded once the factory settles, so a
+    // replacement an error handler supplied is destroyed with the container too
     return State.create<T, M>(
-      this.createPromiseForObj<T>(this.maker(this.injector), identity)
+      this.createPromiseForObj<T>(this.maker(this.injector), identity).then(
+        value => this.register(value)
+      )
     )
   }
 }
