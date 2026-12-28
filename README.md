@@ -230,13 +230,12 @@ with an `ErrorReason`, which holds the reason of each id (`reason.get(id)`).
 
 ## Layout
 
-| Path                                         | Contents                                                       |
-| -------------------------------------------- | -------------------------------------------------------------- |
-| `src/`                                       | The sources; `src/index.ts` is the root entry point            |
-| `src/providers/`                             | The providers a container binds ids to                         |
-| `tests/`                                     | Jest tests, which import the package by name                   |
-| `lib/cjs`, `lib/esm`                         | The build: CommonJS and ES modules with declarations (ignored) |
-| `scripts/`, `tests/lint/`, `tests/standard/` | The shared library standard's tooling and checks               |
+| Path                 | Contents                                                       |
+| -------------------- | -------------------------------------------------------------- |
+| `src/`               | The sources; `src/index.ts` is the root entry point            |
+| `src/providers/`     | The providers a container binds ids to                         |
+| `tests/`             | Jest tests, which import the package by name                   |
+| `lib/cjs`, `lib/esm` | The build: CommonJS and ES modules with declarations (ignored) |
 
 `STYLE.md` is the code style, and `AGENTS.md` describes the repository for
 contributors and coding agents, including every command.
@@ -251,12 +250,19 @@ contributors and coding agents, including every command.
 | `pnpm build`         | Compiles `src/` to `lib/cjs` and `lib/esm`                                           |
 | `pnpm test`          | Cleans, builds and runs the tests                                                    |
 | `pnpm test:coverage` | The same, with the 100% coverage threshold on the unit tests                         |
-| `pnpm lint`          | ESLint with the library standard                                                     |
+| `pnpm lint`          | ESLint, including this repository's own rules                                        |
 | `pnpm check`         | Everything CI runs: format, lint, build, typecheck, coverage, package and API checks |
 | `pnpm dev`           | Rebuilds and reruns the tests on change                                              |
 
 To use a local checkout from another project, run `pnpm link /path/to/ditsy` in
 that project after `pnpm build` here.
+
+`pnpm install` installs a [husky](https://typicode.github.io/husky/) pre-commit
+hook (`.husky/pre-commit`) that runs `lockfile:verify`, `lint` and `test`, and
+ends the commit at the first failure. `lockfile:verify` is the gate `pnpm check`
+does not run: it reads the **staged** lockfile, so a `link:` or `file:`
+reference to a local checkout cannot reach a commit. Pass `--no-verify` to skip
+the hook once.
 
 ## Releasing
 
