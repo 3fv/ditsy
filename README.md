@@ -175,8 +175,16 @@ otherwise `[Symbol.dispose]`, never both. A disposer belongs to the object, so a
 plain `Disposable` constant or factory result is disposed too, with no ditsy
 decorator anywhere on it. One instance that fails does not end the sweep: the
 rest are destroyed and the reasons are thrown together as an `ErrorReason`.
-Calling `destroy()` again does nothing, and the parent of a container is left
-alone, as a child does not own it.
+Concurrent `destroy()` calls await the same teardown and receive the same
+errors. Calling it after teardown completes does nothing, even after a failed
+sweep. The parent of a container is left alone, as a child does not own it.
+
+Before collecting instances, `destroy()` waits for any initialization already in
+progress and for pending resolutions. This includes factories started by a
+synchronous `get` that threw because its result was still pending. Callers still
+receive resolution errors and cleanup proceeds. A factory or hook that never
+settles holds teardown open. A factory, hook or disposer must not await its own
+container's `destroy()`.
 
 Instance scoped values are held weakly, so the container never keeps one alive;
 one the application has already dropped may have been collected, and is then
@@ -192,9 +200,10 @@ Two things to know about a sweep that goes by what an object carries rather than
 by what its class declares. A value that merely looks disposable is treated as
 disposable — a permissive proxy that answers every property with a function has
 its `[Symbol.asyncDispose]` called — so wrap such a value, or bind it behind a
-factory that returns a plain object. And a service resolved _after_ `destroy()`
-is constructed normally but never swept, because the container is already
-destroyed; treat a destroyed container as spent.
+factory that returns a plain object. Lookups still work after `destroy()`. You
+can inspect a stopped singleton, but the container does not run another sweep
+for values created after it collected the instances to destroy. Use a new
+container for new work.
 
 ### Asynchronous values
 

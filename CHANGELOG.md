@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## 2.1.3 / 2026-12-29
+
+### Fixed
+
+- `Container.destroy()` waits for pending initialization and resolutions before
+  disposing instances in reverse construction order. This includes results from
+  asynchronous factories. Concurrent calls share completion and teardown errors.
+  Later calls remain no-ops, and lookups still work after destruction.
+
+## 2.1.0 / 2026-12-28
 
 ### Added
 

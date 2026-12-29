@@ -96,9 +96,19 @@ export class Container implements Binder, AsyncDisposable {
   private postResolving = false
 
   /**
-   * Whether this container has been destroyed, so that it is destroyed once
+   * Whether teardown has begun, so it runs only once.
    */
   private destroyed = false
+
+  /** The active teardown, shared by concurrent callers. */
+  private destruction: Promise<void>
+
+  /** The bound container this sweep is awaiting, to detect disposal cycles. */
+  private disposingContainer: Container
+
+  /** Pending provider results, including instance scoped resolutions. */
+  // unknown-boundary: provider results have unrelated types and only settlement is observed
+  private readonly pendingStates = new Set<Promise<unknown>>()
 
   /**
    * Map of IDs to Providers
@@ -184,7 +194,7 @@ export class Container implements Binder, AsyncDisposable {
       if (this.parent) return this.parent.get<T>(id)
       throw new Error("Symbol not bound: " + targetHint(id))
     }
-    const state = provider.provideAsState()
+    const state = this.trackState(provider.provideAsState())
 
     return match(state.status)
       .with(StateStatusKind.pending, () => {
@@ -380,7 +390,9 @@ export class Container implements Binder, AsyncDisposable {
     // A `@PostResolve` method resolving a service must not wait for `init()`,
     // which is waiting for that method; every provider is resolved by then.
     if (!this.postResolving) {
-      await this.init()
+      // Cover the interval before resolveState can track the provider. The
+      // request resumes asynchronously even when the container is ready.
+      await this.trackPending(this.init())
     }
 
     const state = this.resolveState(id)
@@ -392,6 +404,28 @@ export class Container implements Binder, AsyncDisposable {
       return Promise.reject(state.rejected)
     }
     return Promise.resolve(state.fulfilled)
+  }
+
+  /** Includes work started by get, parent lookup or constructor injection. */
+  private trackState<T>(state: State<T>): State<T> {
+    if (state.pending) {
+      this.trackPending(state.promise)
+    }
+    return state
+  }
+
+  /** Tracks a pending result until registration and initialization settle. */
+  private trackPending<T>(promise: Promise<T>): Promise<T> {
+    if (!this.pendingStates.has(promise)) {
+      this.pendingStates.add(promise)
+      const settled = () => {
+        this.pendingStates.delete(promise)
+      }
+      // promise-primitive: remove pending work on either outcome without
+      // creating an unhandled rejection when get() rejects a pending tree
+      void promise.then(settled, settled)
+    }
+    return promise
   }
 
   /**
@@ -452,6 +486,9 @@ export class Container implements Binder, AsyncDisposable {
     const disposable = instance as Partial<AsyncDisposable & Disposable>
 
     if (isFunction(disposable[Symbol.asyncDispose])) {
+      if (instance instanceof Container) {
+        return this.disposeContainer(instance)
+      }
       await disposable[Symbol.asyncDispose]()
       return
     }
@@ -461,8 +498,28 @@ export class Container implements Binder, AsyncDisposable {
   }
 
   /**
+   * A pair of containers can own one another. Join an active teardown unless
+   * doing so would wait for this very sweep, directly or through other owners.
+   */
+  private async disposeContainer(container: Container): Promise<void> {
+    for (let next = container; next; next = next.disposingContainer) {
+      if (next === this) {
+        return
+      }
+    }
+    this.disposingContainer = container
+    try {
+      await container[Symbol.asyncDispose]()
+    } finally {
+      this.disposingContainer = null
+    }
+  }
+
+  /**
    * Stops and disposes every instance this container handed out, the newest
-   * first, and marks the container destroyed; a second call does nothing.
+   * first. Pending initialization and provider results settle before the
+   * snapshot is taken. Concurrent calls share completion and errors. Calls
+   * after completion do nothing, including after a failed sweep.
    *
    * An instance of a class the `@Lifecycle` decorator flagged is stopped
    * before it is disposed. Every instance that carries a disposer is disposed,
@@ -474,14 +531,35 @@ export class Container implements Binder, AsyncDisposable {
    * and the reasons are thrown together as an `ErrorReason`. The parent of
    * this container is left alone, as a child does not own it.
    */
-  async destroy(): Promise<void> {
-    if (this.destroyed) {
-      return
+  destroy(): Promise<void> {
+    if (this.destruction) {
+      return this.destruction
     }
-    // The sweep reaches the instances this container holds, among them the
-    // containers it binds; the flag is set first so a container that is bound
-    // to itself does not re-enter this method.
+    if (this.destroyed) {
+      return Promise.resolve()
+    }
     this.destroyed = true
+
+    // promise-primitive: publish the shared promise before invoking user code,
+    // including teardown requested synchronously from inside a factory
+    this.destruction = Promise.resolve()
+      .then(() => this.destroyInstances())
+      .finally(() => {
+        this.destruction = null
+      })
+    return this.destruction
+  }
+
+  /** Waits for started work before taking the reverse construction snapshot. */
+  private async destroyInstances(): Promise<void> {
+    // Initialization includes singleton factories and @PostResolve hooks.
+    // Resolution failures belong to their callers and must not skip cleanup.
+    if (this.initDeferred) {
+      await Promise.allSettled([this.initDeferred.promise])
+    }
+    while (this.pendingStates.size > 0) {
+      await Promise.allSettled(this.pendingStates)
+    }
 
     // any-boundary: an id of any type, and a reason of any type
     const errors = new Map<InjectableId<any>, any>()
@@ -695,6 +773,6 @@ export class Container implements Binder, AsyncDisposable {
         ? this.parent.resolveState<T>(id)
         : State.create<T>(null, new Error("Symbol not bound: " + id.toString()))
     }
-    return provider.provideAsState()
+    return this.trackState(provider.provideAsState())
   }
 }
